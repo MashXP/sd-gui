@@ -288,15 +288,16 @@ check("paired boxes share their row", pair_rows,
 
 combos = {attr: widget for widget, attr, kind in window.generator_tab.form.bindings
           if kind == "combo"}
-# Picklists are read-only in the Tk app, so the Qt boxes are picklists too: a click
-# chooses from the list, and the box is wide enough to show the chosen value.
+# Every picklist is built like the profile box: an editable box, so a click chooses
+# from the compact scrolling list and typing a fragment filters it, and the box is
+# wide enough to show the chosen value.
 PICKLISTS = ("binary", "mode", "backend", "art_style", "aspect_ratio",
              "sampler", "scheduler", "lora_apply_mode", "cache")
-picklist_ok = all(not combos[a].isEditable()
+picklist_ok = all(combos[a].isEditable()
                   and combos[a].fontMetrics().horizontalAdvance(combos[a].currentText())
                   <= combos[a].width() - 22
                   for a in PICKLISTS)
-check("picklists are read-only and show their value", picklist_ok,
+check("picklists are profile-style boxes showing their value", picklist_ok,
       str([(a, combos[a].isEditable(), combos[a].width(),
             combos[a].fontMetrics().horizontalAdvance(combos[a].currentText())) for a in PICKLISTS]))
 combos["width"].setCurrentText("1024")
@@ -472,13 +473,49 @@ check("labels sit right in front of their boxes",
 
 picklists = ["binary", "mode", "backend", "art_style", "sampler", "scheduler",
              "cache", "aspect_ratio", "lora_apply_mode"]
-by_attr = {attr: (x, width) for attr, x, width in boxes}
+from qtui.widgets import DROP_WIDTH
+
+combo_widths = {attr: (widget.width(), widget.minimumWidth())
+                for widget, attr, kind in tab.form.bindings if kind == "combo"}
 widest = {attr: max(QFontMetrics(w.font()).horizontalAdvance(w.itemText(i))
                     for i in range(w.count()))
           for w, attr, kind in tab.form.bindings if kind == "combo"}
 check("picklists show their widest entry",
-      all(by_attr[a][1] >= widest[a] + 20 for a in picklists),
-      {a: (by_attr.get(a), widest[a]) for a in picklists})
+      all(combo_widths[a][0] >= widest[a] + 20 for a in picklists),
+      {a: (combo_widths.get(a), widest[a]) for a in picklists})
+# The box is the popup's width, so hugging its minimum (the widest entry plus the
+# arrow) is what keeps a long picklist such as Art Style from opening a wide block.
+check("picklists hug their text",
+      all(combo_widths[a][0] == combo_widths[a][1]
+          and combo_widths[a][1] >= widest[a] + DROP_WIDTH for a in picklists),
+      {a: (combo_widths.get(a), widest[a]) for a in picklists})
+
+# Combo popups are the standard Qt dropdown, the same as the profile box: the combo's
+# own list view, nothing pinned to a custom size, and the popup shows at most
+# maxVisibleItems rows, so a long list scrolls with a scrollbar.
+combos = {attr: widget for widget, attr, kind in tab.form.bindings if kind == "combo"}
+combos["profile"] = tab.profile_combo
+combos["helper_art"] = window.prompt_helper_tab.combo_art_style
+
+check("every combo uses the standard dropdown view",
+      all(combo.view().inherits("QComboBoxListView") for combo in combos.values()),
+      str([(attr, combo.view().metaObject().className())
+           for attr, combo in list(combos.items())[:4]]))
+check("no combo popup is pinned to a custom size",
+      all(combo.view().maximumWidth() == 16777215 and combo.view().maximumHeight() == 16777215
+          and combo.view().minimumWidth() == 0 and combo.view().minimumHeight() == 0
+          for combo in combos.values()),
+      str([(attr, combo.view().maximumWidth(), combo.view().maximumHeight())
+           for attr, combo in list(combos.items())[:4]]))
+check("a long list scrolls at the default 10 rows, the same as the profile box",
+      all(combo.maxVisibleItems() == 10 for combo in combos.values()),
+      str([(attr, combo.maxVisibleItems()) for attr, combo in list(combos.items())[:4]]))
+check("every popup row is the profile box's row height",
+      all(combo.view().sizeHintForRow(0) == tab.profile_combo.view().sizeHintForRow(0)
+          for combo in combos.values()),
+      str([(attr, combo.view().sizeHintForRow(0))
+           for attr, combo in list(combos.items())[:4]]
+          + [("profile", tab.profile_combo.view().sizeHintForRow(0))]))
 
 # Picking a Generation Mode shows only the sections whose flags that mode reads.
 sections = window.generator_tab.sections
@@ -634,6 +671,43 @@ check("profile restores steps", window.state.steps == "24", window.state.steps)
 check("profile fills widgets", window.generator_tab.form.bindings and
       preview_of(window).count("models/test.safetensors") == 1,
       preview_of(window))
+
+# The profile box is editable so typing a fragment narrows the list to the profiles
+# containing it. A fragment is not a profile, so typing one must not load anything.
+from PySide6.QtWidgets import QCompleter
+
+profile_combo = window.generator_tab.profile_combo
+profile_inner = profile_combo.lineEdit()
+completer = profile_inner.completer()
+check("the profile box filters what the user types",
+      profile_combo.isEditable() and completer is not None
+      and completer.filterMode() == Qt.MatchContains
+      and completer.caseSensitivity() == Qt.CaseInsensitive
+      and completer.completionMode() == QCompleter.PopupCompletion,
+      str((profile_combo.isEditable(), completer is not None,
+           completer.filterMode() if completer else None)))
+
+window.state.steps = "20"
+window.generator_tab.sync_from_state()
+profile_inner.setText("unit")
+app.processEvents()
+check("typing a fragment does not load a profile", window.state.steps == "20",
+      window.state.steps)
+check("the fragment stays in the box as typed", profile_combo.currentText() == "unit",
+      profile_combo.currentText())
+
+check("the profile box shows its widest profile name",
+      profile_combo.width() >= max(QFontMetrics(profile_combo.font())
+                                   .horizontalAdvance(profile_combo.itemText(i))
+                                   for i in range(profile_combo.count())) + 20,
+      f"{profile_combo.width()} px, widest "
+      f"{max(QFontMetrics(profile_combo.font()).horizontalAdvance(profile_combo.itemText(i)) for i in range(profile_combo.count()))}")
+check("the profile row fits inside the pane",
+      profile_combo.mapTo(window, profile_combo.rect().topLeft()).x() + profile_combo.width()
+      <= window.generator_tab.mapTo(window, window.generator_tab.rect().topLeft()).x()
+      + window.generator_tab.width(),
+      str(profile_combo.mapTo(window, profile_combo.rect().topLeft()).x() + profile_combo.width()))
+
 
 window.rename_profile()
 check("no rename to same name", os.path.isfile(os.path.join(TMP, "profiles", "unittest.env")))

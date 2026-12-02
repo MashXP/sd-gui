@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
 from art_styles import ART_STYLES
 
 from .theme import ACCENT, BG_CARD, BG_INPUT, BORDER, TEXT_PRIMARY, TEXT_SECONDARY
-from .widgets import Combo, HoverButton
+from .widgets import Combo, DROP_WIDTH, HoverButton
 
 # Chips wrap into rows that fit this width. The chip width is measured from the
 # text, so the rows re-flow at build time and never overflow the pane. PySide6 has
@@ -153,9 +153,22 @@ class PromptHelperTab(QWidget):
         art_row = QHBoxLayout()
         art_row.addWidget(QLabel("Art Styles"))
         self.combo_art_style = Combo()
-        self.combo_art_style.addItems(["None"] + [name for name, _, _ in ART_STYLES])
+        # The same box as the profile box: editable, so the popup is the compact
+        # scrolling list and typing filters it, with the minimum width to show the
+        # widest style name plus its arrow.
+        self.combo_art_style.setEditable(True)
+        style_names = ["None"] + [name for name, _, _ in ART_STYLES]
+        metrics = QFontMetrics(self.combo_art_style.font())
+        self.combo_art_style.setMinimumWidth(
+            max(metrics.horizontalAdvance(name) for name in style_names) + DROP_WIDTH)
+        self.combo_art_style.addItems(style_names)
         self.combo_art_style.setCurrentText(self.state.art_style)
         self.combo_art_style.currentTextChanged.connect(self.on_art_style)
+        # Typing a fragment filters the list, and a fragment is not a style name, so
+        # the box snaps back to the chosen style when the typed text is not one of them.
+        self.combo_art_style.lineEdit().editingFinished.connect(
+            lambda: self.combo_art_style.setCurrentText(self.state.art_style)
+            if self.combo_art_style.currentText() not in style_names else None)
         art_row.addWidget(self.combo_art_style)
         art_row.addStretch(1)
         body.addLayout(art_row)

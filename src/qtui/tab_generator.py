@@ -3,7 +3,7 @@
 import os
 
 from PySide6.QtCore import QSignalBlocker, Qt
-from PySide6.QtGui import QKeySequence, QShortcut, QPixmap
+from PySide6.QtGui import QFontMetrics, QKeySequence, QShortcut, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QDialog, QFileDialog, QFormLayout, QGridLayout,
     QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QScrollArea,
@@ -214,11 +214,16 @@ class GeneratorTab(QWidget):
         layout.addLayout(header)
 
         profile_row = QHBoxLayout()
-        self.profile_combo.setEditable(False)
-        self.profile_combo.currentTextChanged.connect(self.app.on_profile_selected)
-        profile_row.addWidget(self.profile_combo)
+        # Editable so typing a fragment filters the profile list to the entries
+        # containing it; a partial word is not a profile, so the load is gated in
+        # on_profile_text.
+        self.profile_combo.setEditable(True)
+        self.profile_combo.currentTextChanged.connect(self.on_profile_text)
+        # Both boxes share the row's slack: a row with no stretch leaves the combo
+        # its 39 px minimum, which cannot show a profile name.
+        profile_row.addWidget(self.profile_combo, 1)
         self.save_name.setPlaceholderText("profile name")
-        profile_row.addWidget(self.save_name)
+        profile_row.addWidget(self.save_name, 1)
         for text, slot in (("Save", self.app.save_profile), ("Rename", self.app.rename_profile),
                            ("Delete", self.app.delete_profile)):
             button = HoverButton(text)
@@ -244,14 +249,14 @@ class GeneratorTab(QWidget):
         # prompt, batch or output filename, and gains Listen IP / Port.
         binary_combo = self.binary_combo = self.form.combo("binary", ["sd-cli", "sd-server"], editable=False)
         binary_combo.currentTextChanged.connect(self.update_layout_for_binary_mode)
-        base.add(self.field_row("Binary Mode", binary_combo))
+        base.add(self.field_row("Binary Mode", binary_combo, fill=False))
         # The mode decides which option sections the form shows, so picking one both
         # hides the sections it ignores and rebuilds the command preview.
         mode_combo = self.form.combo("mode", ["img_gen", "adetailer", "vid_gen", "convert", "upscale", "metadata"], editable=False)
         mode_combo.currentTextChanged.connect(self.apply_mode)
-        base.add(self.field_row("Generation Mode", mode_combo))
-        base.add(self.field_row("Backend Execution", self.form.combo("backend", ["llm=cpu", "llm=gpu", "cpu", "gpu", "llm=cpu,controlnet=cpu"], editable=False)))
-        base.add(self.field_row("Art Style", self.form.combo("art_style", ["None"] + [n for n, _, _ in ART_STYLES], editable=False)))
+        base.add(self.field_row("Generation Mode", mode_combo, fill=False))
+        base.add(self.field_row("Backend Execution", self.form.combo("backend", ["llm=cpu", "llm=gpu", "cpu", "gpu", "llm=cpu,controlnet=cpu"], editable=False), fill=False))
+        base.add(self.field_row("Art Style", self.form.combo("art_style", ["None"] + [n for n, _, _ in ART_STYLES], editable=False), fill=False))
         # Every model box is a dropdown over the scanned models, so the user picks a
         # file from the workspace scan and can still type a path.
         for label, attr, title, pattern in (
@@ -297,7 +302,7 @@ class GeneratorTab(QWidget):
         # combo does; "Custom" leaves a manually typed size alone.
         aspect_combo = self.form.combo("aspect_ratio", resolution.ASPECT_RATIO_LABELS, editable=False)
         aspect_combo.currentTextChanged.connect(lambda text: self.on_resolution_change())
-        params.add(self.field_row("Aspect Ratio", aspect_combo))
+        params.add(self.field_row("Aspect Ratio", aspect_combo, fill=False))
         mp_row = QHBoxLayout()
         mp_row.setContentsMargins(0, 0, 0, 0)
         mp_row.setSpacing(6)
@@ -373,8 +378,8 @@ class GeneratorTab(QWidget):
         sample = self.section("Sample & Steps")
         self.combo_sampler = self.form.combo("sampler", self.app.capabilities["sampling_methods"], editable=False)
         self.combo_scheduler = self.form.combo("scheduler", [""] + self.app.capabilities["schedulers"], editable=False)
-        sample.add(self.field_row("Sampling Method", self.combo_sampler))
-        sample.add(self.field_row("Scheduler", self.combo_scheduler))
+        sample.add(self.field_row("Sampling Method", self.combo_sampler, fill=False))
+        sample.add(self.field_row("Scheduler", self.combo_scheduler, fill=False))
         form.addWidget(sample)
 
         # The video rows live in their own section, so the mode can hide them: only
@@ -413,7 +418,7 @@ class GeneratorTab(QWidget):
         top.addWidget(self.form.line("lora_strength", width=70))
         top.addStretch(1)
         lora.add_layout(top)
-        lora.add(self.field_row("Apply Mode", self.form.combo("lora_apply_mode", ["", "auto", "immediately", "at_runtime"], editable=False)))
+        lora.add(self.field_row("Apply Mode", self.form.combo("lora_apply_mode", ["", "auto", "immediately", "at_runtime"], editable=False), fill=False))
         # One empty row is ready from the start, so a LoRA can be typed straight in;
         # the small + adds more rows. The tooltip says what the icon does.
         self.lora_container = QVBoxLayout()
@@ -522,7 +527,7 @@ class GeneratorTab(QWidget):
 
         cache = self.section("Cache Settings")
         self.combo_cache = self.form.combo("cache", ["none"] + self.app.capabilities["cache_modes"], editable=False)
-        cache.add(self.field_row("Cache Mode", self.combo_cache))
+        cache.add(self.field_row("Cache Mode", self.combo_cache, fill=False))
         cache.add(self.field_row("Cache Options", self.form.line("cache_option")))
         form.addWidget(cache)
 
@@ -644,7 +649,21 @@ class GeneratorTab(QWidget):
         blocker = QSignalBlocker(self.profile_combo)
         self.profile_combo.clear()
         self.profile_combo.addItems([""] + list(names))
+        # The box has to show the whole profile name plus its drop-down arrow.
+        metrics = QFontMetrics(self.profile_combo.font())
+        widest = max([metrics.horizontalAdvance(name) for name in names] + [0])
+        self.profile_combo.setMinimumWidth(widest + 22)
         self.profile_combo.setCurrentText(self.state.profile_name or "")
+
+    def on_profile_text(self, name):
+        """Loads a profile only when the box holds a complete profile name.
+
+        The box is editable so the user can type a fragment and filter the list, and
+        typing that fragment fires currentTextChanged as well. A fragment is not a
+        profile, so the load is skipped until the text matches a saved name.
+        """
+        if name.strip() in self.state.profile_list:
+            self.app.on_profile_selected(name)
 
     def update_option_lists(self, capabilities):
         """Repopulates sampler, scheduler and cache lists from sd-cli --help."""

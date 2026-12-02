@@ -1,11 +1,11 @@
 """Reusable Qt form widgets: collapsible sections, state-bound fields, the
 animated pill button, and the native file dialog used by every path field."""
 
-from PySide6.QtCore import QEvent, QPoint, QPointF, Property, QPropertyAnimation, QEasingCurve, QSignalBlocker, Qt
+from PySide6.QtCore import QEvent, QPoint, QPointF, Property, QPropertyAnimation, QEasingCurve, QSignalBlocker, Qt, QSize
 from PySide6.QtGui import QKeySequence, QColor, QFontMetrics, QPolygonF, QShortcut, QPainter, QPen, QTextCursor
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QCompleter, QFileDialog, QGroupBox, QHBoxLayout, QLabel,
-    QLineEdit, QListView, QPlainTextEdit, QPushButton, QSizePolicy, QTabBar,
+    QLineEdit, QPlainTextEdit, QPushButton, QSizePolicy, QTabBar,
     QVBoxLayout, QWidget,
 )
 
@@ -39,6 +39,7 @@ ICON_WIDTH = 26
 # The ">" glyph needs more than an icon width: text plus padding measures 31 px, so
 # a 26 px box clips the character to a stub.
 PILL_WIDTH = 32
+
 
 IMAGE_FILTER = "Image Files (*.png *.jpg *.jpeg *.webp *.bmp);;All Files (*)"
 MODEL_FILTER = "Model Files (*.safetensors *.gguf *.ckpt *.bin *.pt);;All Files (*)"
@@ -310,7 +311,6 @@ class Combo(QComboBox):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setCursor(Qt.PointingHandCursor)
-        self.setView(QListView())
 
     def setEditable(self, editable):
         # The line edit only exists once the box is editable, so the completer has to
@@ -562,20 +562,25 @@ class Form:
 
     def combo(self, attr, values, editable=True, width=None):
         widget = Combo()
-        widget.setEditable(editable)
-        if editable:
-            # A path field in a combo: the text is long, so the box fills the row's
-            # remaining space instead of asking for the width of the whole path.
-            widget.setSizePolicy(FILL_POLICY)
-            widget.setMinimumWidth(width or MIN_COMBO_WIDTH)
-        else:
-            # A picklist: the box is as wide as its widest entry, so every value is
-            # readable, and it sits next to its label.
-            widget.setSizeAdjustPolicy(QComboBox.AdjustToContents)
-            widget.setMinimumWidth(width or MIN_COMBO_WIDTH)
+        # Built the same way as the profile box: an editable box with its minimum
+        # width set to the widest entry plus the arrow. The popup is the compact
+        # list with a scrollbar, typing a fragment filters it, and the box hugs its
+        # text in a fill=False row.
+        widget.setEditable(True)
+        widget.setSizePolicy(FILL_POLICY)
+        metrics = QFontMetrics(widget.font())
+        widest = max([metrics.horizontalAdvance(str(v)) for v in values] + [0])
+        widget.setMinimumWidth(max(width or 0, MIN_COMBO_WIDTH, widest + DROP_WIDTH))
         widget.addItems([str(v) for v in values])
         widget.setCurrentText(str(getattr(self.state, attr)))
         widget.currentTextChanged.connect(lambda text, a=attr: (setattr(self.state, a, text), self.changed_now(a)))
+        # Typing a fragment filters the list, and the fragment is also the text the
+        # box holds. The value has to stay one of the entries, so the box snaps back
+        # to the state's value when the typed text is not one of them.
+        widget.lineEdit().editingFinished.connect(
+            lambda a=attr: widget.setCurrentText(str(getattr(self.state, a)))
+            if widget.currentText() not in [widget.itemText(i) for i in range(widget.count())]
+            else None)
         return self._bind(widget, attr, "combo")
 
     def check(self, attr, text):

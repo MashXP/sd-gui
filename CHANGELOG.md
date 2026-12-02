@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Reference rows use `REF_IMAGE`/`REF_VIDEO`/`REF_AUDIO`/`REF_VIDEO_AUDIO` profile keys as comma lists.
 - The `>` path picker pills are widened so the glyph is not clipped, and the inpaint tool row is split so every button keeps its text width.
 - `inpaint_mask.png`, the mask the inpaint canvas writes in the workspace, is gitignored.
+- Qt port: every picklist is built the same way as the Profiles box — an editable combo with its minimum width set to the widest entry, so the popup is the compact list with a scrollbar that types filter, instead of a block of padded rows filling the screen.
 
 ## [1.1.0] - 2026-07-30
 
