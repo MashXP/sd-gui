@@ -200,7 +200,8 @@ def apply(app):
 
 # ---------- GUI Scale ----------
 # Full prose: docs/qtui.md#gui-scale
-SCALE_CHOICES = ((0.5, "0.5x"), (1.0, "1x"), (2.0, "2x"), (3.0, "3x"))
+SCALE_CHOICES = ((0.5, "0.5x"), (0.75, "0.75x"), (1.0, "1x"), (1.25, "1.25x"),
+                 (1.5, "1.5x"), (1.75, "1.75x"), (2.0, "2x"))
 DEFAULT_SCALE = 1.0
 
 def scale_label(factor):

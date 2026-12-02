@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- GUI Scale: a 0.5x / 1x / 2x / 3x combo in the Output tab's run controls, saved as `ui_scale` in `settings.json`, with the size applied at the next launch.
+- GUI Scale: a combo in the Output tab's run controls stepping 0.5x, 0.75x, 1x, 1.25x, 1.5x, 1.75x, 2x, saved as `ui_scale` in `settings.json`, with the size applied at the next launch.
 - `docs/qtui.md` and `docs/tests.md` hold the app and test-suite prose; every code block that needs prose carries a one-line crumb naming its section.
 - Draggable prompt boxes with persisted heights, double-click reset, and multi-LoRA rows with per-row strengths.
 - Reference conditioning row lists for `-r`, `--ref-video`, `--ref-audio` and `--ref-video-audio`, with thumbnails and click-to-preview.

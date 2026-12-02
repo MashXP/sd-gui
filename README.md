@@ -27,7 +27,7 @@ A standalone Qt (PySide6) desktop interface to manage, configure, and execute `s
 - **Gallery**: Thumbnail grid of all generated outputs with file opening support
 - **Profile system**: Save and load `.env` configuration presets
 - **Live command preview**: See the full CLI command before running
-- **GUI Scale**: a 0.5x / 1x / 2x / 3x combo in the Output tab, saved in `settings.json` and applied at the next launch
+- **GUI Scale**: a combo in the Output tab stepping 0.5x to 2x by quarters, saved in `settings.json` and applied at the next launch
 - **Clipboard**: Qt's clipboard on every platform, with no display-server branch
 - **Desktop integration**: `.desktop` file for Linux launcher support
 

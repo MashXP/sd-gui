@@ -617,7 +617,7 @@ The sheet is an f-string built from the palette constants, so a colour change is
 ### GUI Scale
 
 **SCALE_CHOICES**
-The factors the GUI Scale dropdown offers: 0.5x, 1x, 2x, 3x, each stored as (factor, label) so the combo carries the factor as item data and the label as text. `DEFAULT_SCALE` is 1.0.
+The factors the GUI Scale dropdown offers, in quarter steps up to the largest size: 0.5x, 0.75x, 1x, 1.25x, 1.5x, 1.75x, 2x, each stored as (factor, label) so the combo carries the factor as item data and the label as text. 3x was dropped: at that factor the window is larger than the screen and the layout numbers grow past their intended sizes. `DEFAULT_SCALE` is 1.0, and the checks assert the list is exactly these seven steps.
 
 **scale_label**
 Turns a factor into the label Qt shows, using `%g` so 1.0 reads "1x" and 0.5 reads "0.5x" rather than "1.0x". The same function is used both directions: the Output tab's combo selects its entry with `scale_label(saved_scale())`, and the checks assert the labels carry the factors.

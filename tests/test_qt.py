@@ -1360,6 +1360,9 @@ check("each label carries its factor",
       factors == [factor for factor, label in SCALE_CHOICES], str(factors))
 check("the label is the factor", scale_label(2.0) == "2x" and scale_label(0.5) == "0.5x",
       f'{scale_label(2.0)} {scale_label(0.5)}')
+check("the sizes step by quarters and stop at 2x",
+      factors == [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0], str(factors))
+check("3x is not offered", 3.0 not in factors, str(factors))
 
 combo.setCurrentIndex(combo.findData(2.0))
 check("picking a size saves the factor",

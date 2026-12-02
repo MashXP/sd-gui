@@ -161,7 +161,7 @@ A tight processEvents loop advances a QPropertyAnimation only a few milliseconds
 ### GUI Scale
 
 **module**
-The scale is a dropdown of factors. Picking one saves the factor in settings.json as ui_scale; sd-gui.py puts that factor in QT_SCALE_FACTOR before Qt is built, so Qt scales the whole app by itself. Qt reads the factor only at startup, so the size lands at the next launch and the app itself never touches the environment.
+The scale is a dropdown of factors. Picking one saves the factor in settings.json as ui_scale; sd-gui.py puts that factor in QT_SCALE_FACTOR before Qt is built, so Qt scales the whole app by itself. Qt reads the factor only at startup, so the size lands at the next launch and the app itself never touches the environment. The checks assert the seven labels match the factors, the steps run by quarters from 0.5x to 2x with 3x absent, a pick persists, saved_scale() reads it back, and a second window opens on the saved size.
 
 ### portability
 
