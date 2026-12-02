@@ -2,9 +2,9 @@
   <img src="./icon.png" width="128" height="128" alt="SD-GUI Icon">
 </p>
 
-# SD-GUI: Tkinter Desktop Manager for stable-diffusion.cpp
+# SD-GUI: Qt Desktop Manager for stable-diffusion.cpp
 
-A standalone Tkinter-based desktop interface to manage, configure, and execute `stable-diffusion.cpp` processes — supporting text-to-image, image-to-image, video generation, inpainting, and model conversion.
+A standalone Qt (PySide6) desktop interface to manage, configure, and execute `stable-diffusion.cpp` processes — supporting text-to-image, image-to-image, video generation, inpainting, and model conversion.
 
 ![GUI Preview](./gui_preview.png)
 
@@ -14,7 +14,7 @@ A standalone Tkinter-based desktop interface to manage, configure, and execute `
 - **Resizable prompt boxes**: Drag the grip to resize; double-click to reset; heights persist in `settings.json`
 - **Multi-LoRA selector**: One row per model with its own strength, plus a global multiplier
 - **Reference conditioning rows**: Repeatable image/video/audio/video-audio rows with thumbnails and click-to-preview
-- **Native file picker**: GTK chooser with extension filters and a typed path; the GUI file dialog is not used
+- **Native file picker**: the OS's own file dialog with extension filters and a typed path
 - **Multiple generation modes**: txt2img, img2img, video generation (vid_gen), upscale, model conversion
 - **T5XXL & LLM text encoder support**: Select separate model paths for text encoders
 - **VAE control**: Choose custom VAE decoders, toggle VAE tiling and direct convolution
@@ -27,41 +27,42 @@ A standalone Tkinter-based desktop interface to manage, configure, and execute `
 - **Gallery**: Thumbnail grid of all generated outputs with file opening support
 - **Profile system**: Save and load `.env` configuration presets
 - **Live command preview**: See the full CLI command before running
-- **Wayland-safe clipboard**: Ctrl+C/X uses `wl-copy` with process isolation to avoid XWayland SIGSEGV crashes
+- **Clipboard**: Qt's clipboard on every platform, with no display-server branch
 - **Desktop integration**: `.desktop` file for Linux launcher support
 
 ## Requirements
 
-1. **Python 3** with `tkinter` library.
+1. **Python 3** with `PySide6`.
 2. **stable-diffusion.cpp** built binaries in one of:
    - `~/App/stable-diffusion.cpp/build/bin/sd-cli`
    - `~/App/stable-diffusion.cpp/build/bin/sd-server`
-3. **(Linux/Wayland only)** `wl-clipboard` package for clipboard operations:
+3. **PySide6 is in the official Arch repository** (`python-pyside6`), so on Omarchy the install is:
    ```bash
-   # Debian/Ubuntu
-   sudo apt install wl-clipboard
-   # Arch
-   sudo pacman -S wl-clipboard
-   # Fedora
-   sudo dnf install wl-clipboard
+   sudo pacman -S python-pyside6
    ```
 
 ## Directory Structure
 
 - `src/` — Core Python files
-  - `app.py` — Main application window and tab management
-  - `runner.py` — Subprocess management for sd-cli/sd-server
-  - `styles.py` — Theme, fonts, and UI styling
-  - `history_db.py` — SQLite execution history database
-  - `profile_manager.py` — Profile (.env) loading and saving
-  - `ui/` — Modular tab classes
+  - `qtui/` — The PySide6 UI package
+    - `main_window.py` — Main window, tab management, run controls, and process wiring
     - `tab_generator.py` — Generator tab (parameters, command preview, logs)
     - `tab_gallery.py` — Output gallery grid
-    - `tab_history.py` — Execution history treeview
+    - `tab_history.py` — Execution history table
     - `tab_prompt_helper.py` — Prompt tag chip selector
-    - `tab_inpaint.py` — Inpaint mask canvas and controls
-    - `file_picker.py` — Native GTK/zenity picker wrapper
-    - `widgets.py` — Reusable UI components (CollapsibleFrame, ResizableTextFrame, etc.)
+    - `tab_inpaint.py` — Inpaint mask canvas, compare view, and controls
+    - `widgets.py` — Reusable UI components (collapsible section, Form, ResizableText, pill buttons, combo box)
+    - `theme.py` — Theme, colours, and the app stylesheet
+    - `command.py` — Command builder for `sd-cli`/`sd-server` flags
+    - `runner.py` — `QProcess` management for `sd-cli`/`sd-server`
+    - `profiles.py` — Profile (`.env`) loading, saving, renaming, and deleting
+    - `state.py` — `AppState` with watched fields
+  - `history_db.py` — SQLite execution history database
+  - `profile_manager.py` — Profile (`.env`) parsing
+  - `art_styles.py` — Art style presets and tag mapping
+  - `resolution.py` — Aspect ratio and size helpers
+  - `settings_store.py` — `settings.json` read and write
+  - `cli_capabilities.py` — Capability scan of the `sd-cli` binary
 - `profiles/` — Environment configuration files (`*.env`) storing preset options
 - `models/` — Folder containing model weights (`.safetensors`, `.gguf`, `.ckpt`)
 - `output/` — Folder where generated images and videos are saved

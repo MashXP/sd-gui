@@ -1397,7 +1397,7 @@ sources = {}
 for name in sorted(os.listdir(os.path.join(SRC, "qtui"))):
     if name.endswith(".py"):
         sources[name] = open(os.path.join(SRC, "qtui", name)).read()
-joined = "\n".join(sources.values()) + open(os.path.join(os.path.dirname(SRC), "sd-gui-qt.py")).read()
+joined = "\n".join(sources.values()) + open(os.path.join(os.path.dirname(SRC), "sd-gui.py")).read()
 banned = ["DISPLAY", "WAYLAND", "zenity", "gi.repository", "tkinter", "os.environ"]
 hits = [word for word in banned if word in joined]
 check("no display-server branches", not hits, str(hits))

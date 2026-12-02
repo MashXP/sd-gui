@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Qt port: output gallery cards wrap to the pane width and re-wrap when the window is resized.
 
 ### Changed
+- The PySide6 port is the app: `sd-gui.py` is the Qt entry point, and the Tkinter UI (`src/app.py`, `src/main.py`, `src/ui/`, `src/styles.py`) is removed.
 - Reference rows use `REF_IMAGE`/`REF_VIDEO`/`REF_AUDIO`/`REF_VIDEO_AUDIO` profile keys as comma lists.
 - The `>` path picker pills are widened so the glyph is not clipped, and the inpaint tool row is split so every button keeps its text width.
 - `inpaint_mask.png`, the mask the inpaint canvas writes in the workspace, is gitignored.
