@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- Draggable prompt boxes with persisted heights, double-click reset, and multi-LoRA rows with per-row strengths.
+- Reference conditioning row lists for `-r`, `--ref-video`, `--ref-audio` and `--ref-video-audio`, with thumbnails and click-to-preview.
+- Native desktop file picker for every path field, with extension filters and pump-based Tk responsiveness.
+- Hires Fix upscaler, target size, tile size and sigma fields; upscale-mode ESRGAN fields; ControlNet fields with the `controlnet=cpu` backend option.
+- Inpaint tab: brush/eraser tools, mask colour and opacity controls, and `--mask` emission.
+
+### Changed
+- Reference rows use `REF_IMAGE`/`REF_VIDEO`/`REF_AUDIO`/`REF_VIDEO_AUDIO` profile keys as comma lists.
+
 ## [1.1.0] - 2026-07-30
 
 ### Added

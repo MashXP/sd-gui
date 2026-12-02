@@ -10,12 +10,17 @@ A standalone Tkinter-based desktop interface to manage, configure, and execute `
 
 ## Features
 
-- **Modular tabbed UI**: Generator, Gallery, Execution History, and Prompt Tag Helper tabs
-- **Multiple generation modes**: txt2img, img2img, video generation (vid_gen), inpainting, model conversion
+- **Modular tabbed UI**: Generator, Gallery, Execution History, Prompt Helper, and Inpaint tabs
+- **Resizable prompt boxes**: Drag the grip to resize; double-click to reset; heights persist in `settings.json`
+- **Multi-LoRA selector**: One row per model with its own strength, plus a global multiplier
+- **Reference conditioning rows**: Repeatable image/video/audio/video-audio rows with thumbnails and click-to-preview
+- **Native file picker**: GTK chooser with extension filters and a typed path; the GUI file dialog is not used
+- **Multiple generation modes**: txt2img, img2img, video generation (vid_gen), upscale, model conversion
 - **T5XXL & LLM text encoder support**: Select separate model paths for text encoders
 - **VAE control**: Choose custom VAE decoders, toggle VAE tiling and direct convolution
 - **Video generation**: Flow shift and frame count settings for vid_gen mode
-- **Collapsible parameter groups**: Organized accordion sections for img2img/hires-fix, sampler/scheduler settings, and advanced performance options
+- **Collapsible parameter groups**: Organized accordion sections for img2img/hires-fix, upscale, ControlNet, sampler/scheduler settings, and advanced performance options
+- **Inpaint tab**: Brush or erase a mask on the input image, tint it for visibility, and emit `--mask` on an img2img run
 - **Output preview**: Live preview of the last generated image with Open File / Open Folder buttons
 - **Prompt Tag Helper**: Categorized chip tags (art styles, lighting, camera, quality) that append to your prompt
 - **Execution History**: SQLite-backed persistent history with double-click to reload any past run's parameters
@@ -54,7 +59,9 @@ A standalone Tkinter-based desktop interface to manage, configure, and execute `
     - `tab_gallery.py` — Output gallery grid
     - `tab_history.py` — Execution history treeview
     - `tab_prompt_helper.py` — Prompt tag chip selector
-    - `widgets.py` — Reusable UI components (CollapsibleFrame, etc.)
+    - `tab_inpaint.py` — Inpaint mask canvas and controls
+    - `file_picker.py` — Native GTK/zenity picker wrapper
+    - `widgets.py` — Reusable UI components (CollapsibleFrame, ResizableTextFrame, etc.)
 - `profiles/` — Environment configuration files (`*.env`) storing preset options
 - `models/` — Folder containing model weights (`.safetensors`, `.gguf`, `.ckpt`)
 - `output/` — Folder where generated images and videos are saved
