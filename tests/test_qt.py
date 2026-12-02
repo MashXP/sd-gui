@@ -137,6 +137,24 @@ window.state.ref_rows["image"] = ["models/ref.png"]
 window.generator_tab.sync_from_state()
 check("reference row", "-r models/ref.png" in command_of(window), command_of(window))
 
+# ---------- reference section controls ----------
+
+from PySide6.QtGui import QImage
+from qtui import tab_generator as qtg
+from qtui.tab_generator import ThumbLabel
+
+def row_thumbs(kind):
+    holder = window.generator_tab.ref_containers[kind]
+    return sum(len(row.widget().findChildren(ThumbLabel)) for row in
+               (holder.itemAt(i) for i in range(holder.count())) if row.widget())
+
+# Only image and video rows have a preview cell; audio rows do not, as in Tk.
+check("preview cell only for image and video rows",
+      all(row_thumbs(kind) == 1 for kind in ("image", "video"))
+      and all(row_thumbs(kind) == 0 for kind in ("audio", "video_audio")),
+      {kind: row_thumbs(kind) for kind in ("image", "video", "audio", "video_audio")})
+
+
 # ---------- megapixel stepping ----------
 
 window.state.aspect_ratio = "1:1 (Square)"
@@ -250,6 +268,37 @@ hug = all(widget.width() >= FIELD_WIDTH if widget.property("column")
           if kind == "text" and widget.property("min_width"))
 check("value boxes hug their text, column boxes fill the column", hug)
 
+# ---------- reference browse ----------
+# The window is shown here so a hidden group really is hidden: in img_gen the video
+# and audio reference groups are off, so their buttons must not answer clicks.
+
+picked = os.path.join(TMP, "ref_pick.png")
+QImage(64, 64, QImage.Format_RGB32).save(picked)
+real_file, real_dir = qtg.native_file, qtg.native_directory
+qtg.native_file = lambda parent, title, pattern: picked
+qtg.native_directory = lambda parent, title: TMP
+combos["mode"].setCurrentText("vid_gen")
+refs_section = window.generator_tab.sections["Reference Conditioning (Ref2VA)"]
+refs_section.setChecked(True)
+app.processEvents()
+before = {kind: len(window.state.ref_rows[kind]) for kind in window.state.ref_rows}
+for kind in ("image", "audio", "video"):
+    window.generator_tab.ref_browse[kind].click()
+check("browse + adds the picked path as a row in vid_gen",
+      window.state.ref_rows["image"][-1] == window.state.relative_path(picked)
+      and len(window.state.ref_rows["audio"]) == before["audio"] + 1
+      and len(window.state.ref_rows["video"]) == before["video"] + 1,
+      {kind: window.state.ref_rows[kind] for kind in ("image", "audio", "video")})
+qtg.native_file, qtg.native_directory = real_file, real_dir
+before = len(window.state.ref_rows["image"])
+window.generator_tab.ref_add["image"].click()
+check("add + appends an empty row",
+      len(window.state.ref_rows["image"]) == before + 1
+      and window.state.ref_rows["image"][-1] == "", window.state.ref_rows["image"])
+# Put the reference rows back to one empty row each for the checks below.
+window.state.ref_rows = {kind: [""] for kind in window.state.ref_rows}
+window.generator_tab.sync_from_state()
+
 # Every pair# Each box has the width of its column, so every box on the form is the same size, and
 # each label sits right in front of its box: the gap between a label's right edge and
 # its box is the row's spacing.
@@ -301,6 +350,41 @@ widest = {attr: max(QFontMetrics(w.font()).horizontalAdvance(w.itemText(i))
 check("picklists show their widest entry",
       all(by_attr[a][1] >= widest[a] + 20 for a in picklists),
       {a: (by_attr.get(a), widest[a]) for a in picklists})
+
+# Picking a Generation Mode shows only the sections whose flags that mode reads.
+sections = window.generator_tab.sections
+visible = lambda: sorted(t for t, section in sections.items() if section.isVisible())
+combos["mode"].setCurrentText("vid_gen")
+check("vid_gen shows the video section",
+      sections["Video & Flow"].isVisible() and sections["Prompts"].isVisible()
+      and not sections["Upscale"].isVisible(), visible())
+ref_groups = window.generator_tab.ref_groups
+check("vid_gen shows every reference kind",
+      all(ref_groups[kind].isVisible() for kind in ref_groups),
+      [kind for kind in ref_groups if not ref_groups[kind].isVisible()])
+combos["mode"].setCurrentText("upscale")
+check("upscale hides the whole reference section",
+      all(not ref_groups[kind].isVisible() for kind in ref_groups),
+      [kind for kind in ref_groups if ref_groups[kind].isVisible()])
+combos["mode"].setCurrentText("upscale")
+check("upscale shows Upscale and drops sampling",
+      sections["Upscale"].isVisible() and not sections["Sample & Steps"].isVisible()
+      and not sections["Video & Flow"].isVisible(), visible())
+combos["mode"].setCurrentText("convert")
+check("convert keeps the model and flags, hides prompts",
+      sections["Base Generation"].isVisible() and not sections["Prompts"].isVisible()
+      and not sections["Cache Settings"].isVisible(), visible())
+combos["mode"].setCurrentText("img_gen")
+check("img_gen is back to the generation sections",
+      sections["Prompts"].isVisible() and not sections["Upscale"].isVisible()
+      and not sections["Video & Flow"].isVisible(), visible())
+check("img_gen keeps the image reference and hides the video and audio ones",
+      ref_groups["image"].isVisible()
+      and not ref_groups["video"].isVisible()
+      and not ref_groups["audio"].isVisible()
+      and not ref_groups["video_audio"].isVisible(),
+      [kind for kind in ref_groups if ref_groups[kind].isVisible()])
+
 
 # A column box grows with the row, so typing a long value must not widen the column
 # and shift the pair next to it.

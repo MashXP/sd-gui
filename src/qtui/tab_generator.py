@@ -22,14 +22,38 @@ from .widgets import (
     path_inner, set_path_text,
 )
 
+# label, file filter, is a directory, and whether the row has an image preview cell.
+# Audio rows have no preview, as in Tk: there is no picture to show for them.
 REF_KINDS = {
-    "image": ("Reference Image (-r)", IMAGE_FILTER, False),
-    "video": ("Reference Video Frames", None, True),
-    "audio": ("Reference Audio", AUDIO_FILTER, False),
-    "video_audio": ("Reference Video Audio", AUDIO_FILTER, False),
+    "image": ("Reference Image (-r)", IMAGE_FILTER, False, True),
+    "video": ("Reference Video Frames", None, True, True),
+    "audio": ("Reference Audio", AUDIO_FILTER, False, False),
+    "video_audio": ("Reference Video Audio", AUDIO_FILTER, False, False),
 }
+# -r is read by the image modes too (Flux Kontext), but --ref-video, --ref-audio and
+# --ref-video-audio are MiniMax-H3 Ref2VA video references: vid_gen is the only mode
+# that acts on them, so the image modes hide those rows.
+VIDEO_REF_KINDS = ("video", "audio", "video_audio")
 THUMB = 48
 # The megapixel budget the +/- buttons step through, as in the Tk app.
+# Which sections each Generation Mode uses. The rows that feed a flag the mode ignores
+# are hidden, so the form shows only what the mode can act on; the command builder
+# still writes the flags for whatever is filled in.
+BASE_SECTIONS = ("Base Generation", "VAE & Performance Flags", "Advanced & Extra Flags")
+GENERATION_SECTIONS = ("Prompts", "Resolution & Sampling", "Sample & Steps",
+                       "Guidance & SLG", "LoRA Configuration",
+                       "Image-to-Image & Highres Fix", "ControlNet", "Cache Settings")
+MODE_SECTIONS = {
+    "img_gen": BASE_SECTIONS + GENERATION_SECTIONS + ("Reference Conditioning (Ref2VA)",),
+    "adetailer": BASE_SECTIONS + GENERATION_SECTIONS + ("Reference Conditioning (Ref2VA)",),
+    "vid_gen": BASE_SECTIONS + GENERATION_SECTIONS + ("Video & Flow",
+                                                       "Reference Conditioning (Ref2VA)"),
+    "upscale": BASE_SECTIONS + ("Resolution & Sampling",
+                                "Image-to-Image & Highres Fix", "Upscale"),
+    "convert": BASE_SECTIONS + ("Resolution & Sampling",),
+    "metadata": BASE_SECTIONS + ("Resolution & Sampling",),
+}
+
 MP_MIN = 0.1
 MP_MAX = 16.0
 
@@ -86,6 +110,9 @@ class GeneratorTab(QWidget):
         self.lora_combos = []
         self.preview_thumbs = []
         self.ref_containers = {}
+        self.ref_groups = {}
+        self.ref_add = {}
+        self.ref_browse = {}
         self.prompt_edit = QPlainTextEdit()
         self.neg_edit = QPlainTextEdit()
         self.profile_combo = Combo()
@@ -170,7 +197,11 @@ class GeneratorTab(QWidget):
         base = self.section("Base Generation")
         base.setChecked(True)
         base.add(self.field_row("Binary Mode", self.form.combo("binary", ["sd-cli", "sd-server"], editable=False)))
-        base.add(self.field_row("Generation Mode", self.form.combo("mode", ["img_gen", "adetailer", "vid_gen", "convert", "upscale", "metadata"], editable=False)))
+        # The mode decides which option sections the form shows, so picking one both
+        # hides the sections it ignores and rebuilds the command preview.
+        mode_combo = self.form.combo("mode", ["img_gen", "adetailer", "vid_gen", "convert", "upscale", "metadata"], editable=False)
+        mode_combo.currentTextChanged.connect(self.apply_mode)
+        base.add(self.field_row("Generation Mode", mode_combo))
         base.add(self.field_row("Backend Execution", self.form.combo("backend", ["llm=cpu", "llm=gpu", "cpu", "gpu", "llm=cpu,controlnet=cpu"], editable=False)))
         base.add(self.field_row("Art Style", self.form.combo("art_style", ["None"] + [n for n, _, _ in ART_STYLES], editable=False)))
         # Every model box is a dropdown over the scanned models, so the user picks a
@@ -268,8 +299,12 @@ class GeneratorTab(QWidget):
         self.combo_scheduler = self.form.combo("scheduler", [""] + self.app.capabilities["schedulers"], editable=False)
         sample.add(self.field_row("Sampling Method", self.combo_sampler))
         sample.add(self.field_row("Scheduler", self.combo_scheduler))
-        vid = QWidget()
-        vid_row = QHBoxLayout(vid)
+        form.addWidget(sample)
+
+        # The video rows live in their own section, so the mode can hide them: only
+        # vid_gen uses Flow, seconds, frames and FPS.
+        video = self.section("Video & Flow")
+        vid_row = QHBoxLayout()
         vid_row.setContentsMargins(0, 0, 0, 0)
         vid_row.setSpacing(6)
         vid_fields = {}
@@ -284,8 +319,8 @@ class GeneratorTab(QWidget):
         vid_fields["video_frames"].textChanged.connect(self.on_video_frames_change)
         vid_fields["fps"].textChanged.connect(self.on_fps_change)
         vid_row.addStretch(1)
-        sample.add(vid)
-        form.addWidget(sample)
+        video.add_layout(vid_row)
+        form.addWidget(video)
 
         guide = self.section("Guidance & SLG")
         guide.add(self.field_row("Distilled Guidance", self.form.line("guidance", width=90), fill=False))
@@ -363,23 +398,40 @@ class GeneratorTab(QWidget):
         form.addWidget(vae)
 
         refs = self.section("Reference Conditioning (Ref2VA)")
-        for kind, (label, pattern, directory) in REF_KINDS.items():
-            # Label and a small + on one line: the + shows what it does on hover.
-            head = QHBoxLayout()
-            head.setContentsMargins(0, 0, 0, 0)
-            head.addWidget(QLabel(label))
+        for kind, (label, pattern, directory, _has_thumb) in REF_KINDS.items():
+            # Label, a small + to add a row, and a > that picks a file and adds it as
+            # a row, as Tk's "+ Add" and ">" in the head line.
+            head = QWidget()
+            head_layout = QHBoxLayout(head)
+            head_layout.setContentsMargins(0, 0, 0, 0)
+            head_layout.addWidget(QLabel(label))
             add = HoverButton("+")
             add.setFixedWidth(ICON_WIDTH)
             add.setToolTip(f"Add a {label} row")
             add.clicked.connect(lambda _, k=kind: self.add_ref_row(k))
-            head.addWidget(add)
-            head.addStretch(1)
+            head_layout.addWidget(add)
+            self.ref_add[kind] = add
+            browse = HoverButton(">")
+            browse.setFixedWidth(ICON_WIDTH)
+            browse.setToolTip(f"Pick a {label.lower()} and add it as a row")
+            browse.clicked.connect(lambda _, k=kind: self.browse_ref_file(k))
+            head_layout.addWidget(browse)
+            self.ref_browse[kind] = browse
+            head_layout.addStretch(1)
             holder = QVBoxLayout()
             container = QWidget()
             container.setLayout(holder)
             self.ref_containers[kind] = holder
-            refs.add_layout(head)
-            refs.add(container)
+            # Head line and rows travel as one group, so the mode can hide the
+            # references it does not read.
+            group = QWidget()
+            group_layout = QVBoxLayout(group)
+            group_layout.setContentsMargins(0, 0, 0, 0)
+            group_layout.setSpacing(2)
+            group_layout.addWidget(head)
+            group_layout.addWidget(container)
+            self.ref_groups[kind] = group
+            refs.add(group)
             # One empty row is there from the start, so a path can be typed in
             # without pressing anything.
             self.add_ref_row(kind)
@@ -394,6 +446,29 @@ class GeneratorTab(QWidget):
         advanced = self.section("Advanced & Extra Flags")
         advanced.add(self.path_row("Extra CLI Flags", "extra_flags", "Select Extra Flags File", "*.*", no_button=True))
         form.addWidget(advanced)
+        # The form starts showing the sections the current mode uses.
+        self.apply_mode()
+
+    def apply_mode(self):
+        """Show the sections the current Generation Mode uses, hide the rest.
+
+        The mode is what decides whether a section's rows can do anything: Flow,
+        seconds, frames and FPS are only read by vid_gen, the upscale flags only by
+        upscale, sampling and prompts not at all by convert or metadata. The reference
+        rows are split the same way: -r is read by the image modes, --ref-video,
+        --ref-audio and --ref-video-audio only by vid_gen. The command builder is
+        untouched, so a hidden section's value still goes into the command if it is
+        filled in.
+        """
+        mode = self.state.mode.strip()
+        allowed = set(MODE_SECTIONS.get(mode, MODE_SECTIONS["img_gen"]))
+        for title, section in self.sections.items():
+            section.setVisible(title in allowed)
+        show_refs = "Reference Conditioning (Ref2VA)" in allowed
+        for kind, group in self.ref_groups.items():
+            group.setVisible(show_refs
+                             and (kind not in VIDEO_REF_KINDS or mode == "vid_gen"))
+        self.app.refresh_command()
 
     def two_fields(self, label1, widget1, label2, widget2):
         """Two boxes on one row, each right next to its label.
@@ -681,29 +756,30 @@ class GeneratorTab(QWidget):
         self.build_ref_widget(kind, path)
 
     def build_ref_widget(self, kind, path):
-        """One reference row: thumbnail, path, browse, remove. Used by add_ref_row
-        and by sync_from_state, so rebuilding from the state never appends to it."""
+        """One reference row: preview cell (image and video kinds only), path, remove.
+        Used by add_ref_row and by sync_from_state, so rebuilding from the state never
+        appends to it."""
         widget = QWidget()
         layout = QHBoxLayout(widget)
         layout.setContentsMargins(0, 0, 0, 0)
-        thumb = ThumbLabel(lambda p=path: p)
-        thumb.set_path(path)
+        label, pattern, directory, has_thumb = REF_KINDS[kind]
+        thumb = None
+        if has_thumb:
+            thumb = ThumbLabel(lambda p=path: p)
+            thumb.set_path(path)
+            layout.addWidget(thumb)
         edit = QLineEdit()
         edit.setText(path)
         fill_path(edit)
-        edit.textChanged.connect(lambda text, t=thumb: (t.set_path(text), self.update_ref_path(kind, edit, text)))
-        browse = HoverButton(">")
-        browse.setFixedWidth(ICON_WIDTH)
-        browse.setToolTip("Pick a file for this row")
-        browse.clicked.connect(lambda: self.set_ref_path(kind, edit))
+        if thumb is not None:
+            edit.textChanged.connect(lambda text, t=thumb: t.set_path(text))
+        edit.textChanged.connect(lambda text, k=kind, e=edit: self.update_ref_path(k, e, text))
         remove = HoverButton("x")
         remove.setFixedWidth(ICON_WIDTH)
         remove.setToolTip("Remove this row")
         remove.clicked.connect(lambda: self.remove_ref_row(widget, kind, edit.text()))
-        # The path box takes the extra width, the thumbnail and the icons keep theirs.
-        layout.addWidget(thumb)
+        # The path box takes the extra width; the preview cell and the icon keep theirs.
         layout.addWidget(edit, 1)
-        layout.addWidget(browse)
         layout.addWidget(remove)
         self.ref_containers[kind].addWidget(widget)
 
@@ -713,11 +789,13 @@ class GeneratorTab(QWidget):
             self.state.ref_rows[kind][index] = text
         self.app.refresh_command()
 
-    def set_ref_path(self, kind, edit):
-        label, pattern, directory = REF_KINDS[kind]
-        picked = native_directory(self, "Select Reference Frame Directory") if directory else native_file(self, label, pattern or IMAGE_FILTER)
+    def browse_ref_file(self, kind):
+        """Picks a reference file, or a frame directory for --ref-video, and adds the
+        picked path as a new row, as Tk's browse button does."""
+        label, pattern, directory, _has_thumb = REF_KINDS[kind]
+        picked = native_directory(self, f"Select {label}") if directory else native_file(self, label, pattern or IMAGE_FILTER)
         if picked:
-            edit.setText(self.state.relative_path(picked))
+            self.add_ref_row(kind, self.state.relative_path(picked))
 
     def remove_ref_row(self, widget, kind, path):
         index = self.ref_containers[kind].indexOf(widget)
