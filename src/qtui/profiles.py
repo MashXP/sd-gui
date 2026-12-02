@@ -82,6 +82,16 @@ def load(state, name):
         state.add_lora_row(config["LORA_MODEL_DIR"].strip(), state.lora_strength, state.lora_enabled)
     for kind, key in REFS.items():
         state.ref_rows[kind] = [p.strip() for p in config.get(key, "").split(",") if p.strip()]
+    # A profile saved without VIDEO_SECONDS still gets a Seconds value: it is derived
+    # from Frames / FPS, as the Tk app does, so the box is not left blank.
+    if "VIDEO_SECONDS" not in config:
+        try:
+            frames = float(state.video_frames.strip())
+            fps = float(state.fps.strip()) if state.fps.strip() else 24.0
+            if frames > 0 and fps > 0:
+                state.video_seconds = str(round(frames / fps, 2))
+        except ValueError:
+            pass
     state.profile_name = name
     return config
 

@@ -1,11 +1,12 @@
 """Reusable Qt form widgets: collapsible sections, state-bound fields, the
 animated pill button, and the native file dialog used by every path field."""
 
-from PySide6.QtCore import QPoint, QPointF, Property, QPropertyAnimation, QEasingCurve, QSignalBlocker, Qt
-from PySide6.QtGui import QColor, QFontMetrics, QPolygonF, QPainter, QPen
+from PySide6.QtCore import QEvent, QPoint, QPointF, Property, QPropertyAnimation, QEasingCurve, QSignalBlocker, Qt
+from PySide6.QtGui import QKeySequence, QColor, QFontMetrics, QPolygonF, QShortcut, QPainter, QPen, QTextCursor
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QFileDialog, QGroupBox, QHBoxLayout, QLabel,
-    QLineEdit, QPushButton, QSizePolicy, QTabBar, QVBoxLayout, QWidget,
+    QCheckBox, QComboBox, QCompleter, QFileDialog, QGroupBox, QHBoxLayout, QLabel,
+    QLineEdit, QListView, QPlainTextEdit, QPushButton, QSizePolicy, QTabBar,
+    QVBoxLayout, QWidget,
 )
 
 from .theme import ACCENT, BG_CARD, BG_INPUT, BORDER, TEXT_PRIMARY, TEXT_SECONDARY
@@ -35,6 +36,9 @@ LABEL2_WIDTH = 78
 # Small square buttons: the "+" of the LoRA and reference rows, the ">" of a path
 # row. Same width so the rows line up.
 ICON_WIDTH = 26
+# The ">" glyph needs more than an icon width: text plus padding measures 31 px, so
+# a 26 px box clips the character to a stub.
+PILL_WIDTH = 32
 
 IMAGE_FILTER = "Image Files (*.png *.jpg *.jpeg *.webp *.bmp);;All Files (*)"
 MODEL_FILTER = "Model Files (*.safetensors *.gguf *.ckpt *.bin *.pt);;All Files (*)"
@@ -136,6 +140,26 @@ def path_inner(widget):
     if isinstance(widget, (QLineEdit, QComboBox)):
         return widget
     return widget.findChild(QComboBox) or widget.findChild(QLineEdit)
+
+
+def add_word_deletion(edit):
+    """Gives a text box the word-delete keys the Tk app binds: Ctrl+Delete deletes the
+    word in front of the cursor, Ctrl+BackSpace the word behind it. Qt's multi-line
+    boxes have Ctrl+A/C/V/X built in, so only these two are missing. The shortcuts are
+    scoped to the box, so they fire only while it has focus.
+    """
+
+    def delete_word(direction):
+        cursor = edit.textCursor()
+        cursor.movePosition(direction, QTextCursor.KeepAnchor)
+        cursor.removeSelectedText()
+
+    forward = QShortcut(QKeySequence("Ctrl+Del"), edit,
+                        lambda: delete_word(QTextCursor.MoveOperation.WordRight))
+    forward.setContext(Qt.WidgetWithChildrenShortcut)
+    backward = QShortcut(QKeySequence("Ctrl+Backspace"), edit,
+                         lambda: delete_word(QTextCursor.MoveOperation.WordLeft))
+    backward.setContext(Qt.WidgetWithChildrenShortcut)
 
 
 class HoverButton(QPushButton):
@@ -274,16 +298,32 @@ DROP_WIDTH = 22
 
 
 class Combo(QComboBox):
-    """A combo box with a visible drop-down arrow.
+    """A combo box with a visible drop-down arrow and live type-to-filter popups.
 
     A style sheet drop-down has no arrow image, so the triangle is painted here.
     It lights up in the accent colour while the pointer is on the box, the same
-    cue as the animated pills.
+    cue as the animated pills. Typing in an editable box shows only the values
+    containing what was typed, the same behaviour as Tk's filterable combobox, so
+    a large model library does not need scrolling.
     """
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setCursor(Qt.PointingHandCursor)
+        self.setView(QListView())
+
+    def setEditable(self, editable):
+        # The line edit only exists once the box is editable, so the completer has to
+        # be installed here, not in the constructor.
+        super().setEditable(editable)
+        if editable and self.lineEdit():
+            completer = QCompleter(self.model(), self.lineEdit())
+            # Substring matching, so typing a fragment shows only the entries that
+            # contain it, the same as Tk's KeyRelease rebuild of the values list.
+            completer.setFilterMode(Qt.MatchContains)
+            completer.setCaseSensitivity(Qt.CaseInsensitive)
+            completer.setCompletionMode(QCompleter.PopupCompletion)
+            self.lineEdit().setCompleter(completer)
 
     def paintEvent(self, event):
         super().paintEvent(event)
@@ -309,6 +349,128 @@ def native_file(parent, title, pattern=IMAGE_FILTER):
 
 def native_directory(parent, title):
     return QFileDialog.getExistingDirectory(parent, title)
+
+
+# Prompt boxes are resizable like the Tk app's: the strip under the box is a grip,
+# the height is counted in text lines, and the dragged height is persisted.
+MIN_LINES = 1
+MAX_LINES = 16
+DEFAULT_PROMPT_LINES = 3
+DEFAULT_NEG_LINES = 2
+GRIP_HEIGHT = 14
+
+
+class GripStrip(QWidget):
+    """The strip under a text box, the whole width, so the grip never has to be
+    aimed at. Press and drag it to resize the box; double-click resets it. The
+    hatch marks in the corner are the same as Tk's.
+    """
+
+    def __init__(self, on_press, on_move, on_release, on_reset, parent=None):
+        super().__init__(parent)
+        self.on_press = on_press
+        self.on_move = on_move
+        self.on_release = on_release
+        self.on_reset = on_reset
+        self.setFixedHeight(GRIP_HEIGHT)
+        self.setCursor(Qt.SizeVerCursor)
+
+    def paintEvent(self, event):
+        painter = QPainter(self)
+        painter.setPen(QPen(QColor(TEXT_SECONDARY)))
+        bottom = self.height() - 2
+        for i in (4, 8, 12):
+            painter.drawLine(self.width() - i, bottom, self.width(), bottom - i)
+        painter.end()
+
+    def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            if event.type() == QEvent.MouseButtonDblClick:
+                self.on_reset()
+            else:
+                self.on_press(event.globalPosition().y())
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event):
+        self.on_move(event.globalPosition().y())
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if event.button() == Qt.LeftButton:
+            self.on_release()
+        super().mouseReleaseEvent(event)
+
+
+class ResizableText(QWidget):
+    """A text box with a drag-to-resize grip, the same behaviour as the Tk app's
+    prompt box: press the strip under the box, drag vertically to change the height
+    in text lines, double-click the strip to go back to the default height.
+    on_height(lines, committed) fires on every change, with committed=True when a
+    drag is released, so the chosen height can be persisted.
+    """
+
+    def __init__(self, lines, on_height=None, min_lines=MIN_LINES,
+                 max_lines=MAX_LINES, parent=None):
+        super().__init__(parent)
+        self.min_lines = min_lines
+        self.max_lines = max_lines
+        self.default_lines = lines
+        self.on_height = on_height
+        self.lines = lines
+        self._drag_start_y = None
+        self._drag_start_lines = None
+        self.text = QPlainTextEdit()
+        self.grip = GripStrip(self._press, self._drag, self._release, self._reset, self)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(2)
+        layout.addWidget(self.text)
+        layout.addWidget(self.grip)
+        self.apply_lines(lines)
+
+    def line_height(self):
+        """Pixels per text line, measured from the box's own font."""
+        return QFontMetrics(self.text.font()).height()
+
+    def extra_height(self):
+        """The frame and document margins the box adds around its text lines."""
+        return self.text.frameWidth() * 2 + int(self.text.document().documentMargin()) * 2
+
+    def apply_lines(self, lines):
+        """Sets the box height for a line count, clamped to the min/max range."""
+        lines = max(self.min_lines, min(int(lines), self.max_lines))
+        self.text.setFixedHeight(lines * self.line_height() + self.extra_height())
+        self.lines = lines
+        return lines
+
+    def set_lines(self, lines, committed=False):
+        """Applies a line count and reports it, only when the height changed."""
+        lines = self.apply_lines(lines)
+        if self.on_height:
+            self.on_height(lines, committed)
+
+    def _press(self, y):
+        self._drag_start_y = y
+        self._drag_start_lines = self.lines
+
+    def _drag(self, y):
+        if self._drag_start_lines is None:
+            return
+        delta = round((y - self._drag_start_y) / self.line_height())
+        self.set_lines(self._drag_start_lines + delta)
+
+    def _release(self):
+        if self._drag_start_lines is None:
+            return
+        self._drag_start_y = None
+        self._drag_start_lines = None
+        # Reported directly, not through set_lines: a drag that lands on the
+        # min/max clamp changes nothing, and that height still has to be persisted.
+        if self.on_height:
+            self.on_height(self.lines, True)
+
+    def _reset(self):
+        self.set_lines(self.default_lines, committed=True)
 
 
 class Section(QGroupBox):
@@ -449,7 +611,7 @@ class Form:
             inner.textChanged.connect(lambda text, a=attr: (setattr(self.state, a, text), self.changed_now(a)))
         layout.addWidget(inner, 1)
         button = HoverButton(">")
-        button.setFixedWidth(ICON_WIDTH)
+        button.setFixedWidth(PILL_WIDTH)
         # The icon is tiny, so the tooltip names what it opens.
         button.setToolTip(title)
 

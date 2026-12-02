@@ -5,7 +5,7 @@ import os
 import subprocess
 import sys
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
     QGridLayout, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget,
@@ -16,9 +16,16 @@ from .theme import ACCENT, BG_CARD, BG_INPUT, BORDER, TEXT_PRIMARY, TEXT_SECONDA
 from .widgets import HoverButton
 
 EXTENSIONS = ("*.png", "*.jpg", "*.jpeg", "*.webp", "*.mp4")
-COLUMNS = 4
 CARD_WIDTH = 240
+CARD_SPACING = 10
 THUMB_SIZE = 220
+
+
+def columns_for(width):
+    """How many cards fit side by side in a pane of this width. The grid fills the
+    pane, so the number of columns follows its width: a fixed column count pushes the
+    last cards past the right edge, which the pane cannot show."""
+    return max(1, (width + CARD_SPACING) // (CARD_WIDTH + CARD_SPACING))
 
 
 def open_external(path):
@@ -88,28 +95,49 @@ class GalleryTab(QWidget):
         header.addWidget(folder)
         header.addWidget(refresh)
 
-        scroll = QScrollArea()
+        scroll = self.scroll = QScrollArea()
         scroll.setWidgetResizable(True)
         scroll.setWidget(self.grid_host)
+        # The grid re-wraps when the pane is resized, so the cards always fit.
+        scroll.viewport().installEventFilter(self)
 
         layout = QVBoxLayout(self)
         layout.addLayout(header)
         layout.addWidget(scroll)
+        self.cards = []
         self.refresh_gallery()
+
+    def eventFilter(self, obj, event):
+        if obj is self.scroll.viewport() and event.type() == QEvent.Resize:
+            self.relayout()
+        return super().eventFilter(obj, event)
+
+    def clear_grid(self):
+        """Removes every card from the grid and from the screen."""
+        while self.grid.count():
+            item = self.grid.takeAt(0)
+            if item.widget():
+                item.widget().setParent(None)
+        self.cards = []
+
+    def relayout(self):
+        """Places the cards in as many columns as the pane fits."""
+        columns = columns_for(self.scroll.viewport().width())
+        while self.grid.count():
+            self.grid.takeAt(0)
+        for index, card in enumerate(self.cards):
+            self.grid.addWidget(card, index // columns, index % columns)
 
     def open_output_folder(self):
         os.makedirs(OUTPUT_DIR, exist_ok=True)
         open_external(OUTPUT_DIR)
 
     def refresh_gallery(self):
-        """Rebuilds the grid, newest file first."""
-        while self.grid.count():
-            item = self.grid.takeAt(0)
-            if item.widget():
-                item.widget().setParent(None)
+        """Rebuilds the cards, newest file first."""
+        self.clear_grid()
         files = []
         for ext in EXTENSIONS:
             files.extend(glob.glob(os.path.join(OUTPUT_DIR, ext)))
         files.sort(key=os.path.getmtime, reverse=True)
-        for index, path in enumerate(files):
-            self.grid.addWidget(Card(path), index // COLUMNS, index % COLUMNS)
+        self.cards = [Card(path) for path in files]
+        self.relayout()

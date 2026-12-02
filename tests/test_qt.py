@@ -10,6 +10,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 
 SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src")
 sys.path.insert(0, SRC)
@@ -93,12 +94,13 @@ check("one empty reference row per kind",
       all(len(window.state.ref_rows[kind]) == 1 for kind in window.state.ref_rows),
       str(window.state.ref_rows))
 
-from qtui.widgets import HoverButton, ICON_WIDTH
+from qtui.widgets import HoverButton, ICON_WIDTH, PILL_WIDTH
 
 icons = [button for button in window.generator_tab.findChildren(HoverButton)
          if button.text() in ("+", ">", "x")]
 check("row buttons are icon-sized and labelled by tooltip",
-      all(button.maximumWidth() <= ICON_WIDTH and button.toolTip() for button in icons),
+      all(button.toolTip() and button.maximumWidth()
+          == (PILL_WIDTH if button.text() == ">" else ICON_WIDTH) for button in icons),
       str([(button.text(), button.maximumWidth(), button.toolTip()) for button in icons[:4]]))
 check("no long Add label", not any(button.text().startswith("+ Add")
                                    for button in window.generator_tab.findChildren(HoverButton)))
@@ -115,6 +117,92 @@ check("fake binary wired", FAKE_CLI in base, base)
 window.state.prompt = "a red fox"
 window.generator_tab.prompt_edit.setPlainText("a red fox")
 check("prompt reaches command", "-p a red fox" in command_of(window), command_of(window))
+
+# ---------- prompt box resize ----------
+
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtTest import QTest
+from qtui.widgets import DEFAULT_PROMPT_LINES, DEFAULT_NEG_LINES, MAX_LINES, MIN_LINES
+
+def drag_grip(box, lines, start_lines=None):
+    """Press the grip strip under a box and drag it by a whole number of text lines,
+    the way a resize drag reaches the widget."""
+    line_px = box.line_height()
+    start = box.lines if start_lines is None else start_lines
+    QTest.mousePress(box.grip, Qt.LeftButton, pos=QPoint(60, 7))
+    QTest.mouseMove(box.grip, QPoint(60, 7 + lines * line_px))
+    QTest.mouseRelease(box.grip, Qt.LeftButton, pos=QPoint(60, 7 + lines * line_px))
+    app.processEvents()
+
+prompt_box = window.generator_tab.prompt_box
+neg_box = window.generator_tab.neg_box
+# The drag is measured in screen coordinates, so the window has to be mapped before
+# the grip drag can be read.
+window.show()
+app.processEvents()
+check("the prompt box is a text box with a drag grip under it",
+      prompt_box.text is window.generator_tab.prompt_edit
+      and prompt_box.grip.height() > 0 and prompt_box.grip.width() > 0,
+      f"lines={prompt_box.lines} grip={prompt_box.grip.width()}x{prompt_box.grip.height()}")
+check("the boxes start at the app's default heights",
+      prompt_box.lines == DEFAULT_PROMPT_LINES and neg_box.lines == DEFAULT_NEG_LINES,
+      f"prompt={prompt_box.lines} neg={neg_box.lines}")
+start = prompt_box.lines
+drag_grip(prompt_box, 2)
+check("dragging the grip grows the box by whole text lines",
+      prompt_box.lines == start + 2
+      and prompt_box.text.height() == (start + 2) * prompt_box.line_height()
+      + prompt_box.extra_height(),
+      f"lines={prompt_box.lines} height={prompt_box.text.height()}")
+check("the dragged height is persisted",
+      json.load(open(os.path.join(TMP, "settings.json"))).get("prompt_lines") == start + 2,
+      str(window.generator_tab._prompt_lines))
+drag_grip(prompt_box, -2)
+check("dragging up shrinks the box", prompt_box.lines == start, str(prompt_box.lines))
+prompt_box.set_lines(MAX_LINES + 10)
+check("the box stops at the tallest height", prompt_box.lines == MAX_LINES,
+      str(prompt_box.lines))
+prompt_box.set_lines(MIN_LINES - 5)
+check("the box stops at the shortest height", prompt_box.lines == MIN_LINES,
+      str(prompt_box.lines))
+prompt_box.set_lines(DEFAULT_PROMPT_LINES)
+QTest.mouseDClick(prompt_box.grip, Qt.LeftButton, pos=QPoint(60, 7))
+app.processEvents()
+check("double-clicking the grip resets to the default height",
+      prompt_box.lines == DEFAULT_PROMPT_LINES, str(prompt_box.lines))
+drag_grip(neg_box, 3)
+check("the negative prompt box resizes the same way", neg_box.lines == DEFAULT_NEG_LINES + 3,
+      str(neg_box.lines))
+check("the prompt text survives a resize",
+      window.generator_tab.prompt_edit.toPlainText() == "a red fox"
+      and "-p a red fox" in command_of(window), window.state.prompt)
+
+# ---------- word deletion in the prompt boxes ----------
+
+def put_cursor(edit, position):
+    cursor = edit.textCursor()
+    cursor.setPosition(position)
+    edit.setTextCursor(cursor)
+
+def press_key(edit, key):
+    """Sends Ctrl+key to a box with the focus, the way a key press reaches the widget."""
+    edit.setFocus(Qt.OtherFocusReason)
+    app.processEvents()
+    QTest.keyClick(edit, key, Qt.ControlModifier)
+    app.processEvents()
+
+window.generator_tab.prompt_edit.setPlainText("a red fox")
+put_cursor(window.generator_tab.prompt_edit, 2)
+press_key(window.generator_tab.prompt_edit, Qt.Key_Delete)
+check("Ctrl+Delete deletes the word in front of the cursor",
+      window.generator_tab.prompt_edit.toPlainText() == "a fox",
+      window.generator_tab.prompt_edit.toPlainText())
+window.generator_tab.neg_edit.setPlainText("blurry, watermark")
+put_cursor(window.generator_tab.neg_edit, len("blurry, watermark"))
+press_key(window.generator_tab.neg_edit, Qt.Key_Backspace)
+check("Ctrl+BackSpace deletes the word behind the cursor",
+      window.generator_tab.neg_edit.toPlainText().rstrip() == "blurry,",
+      window.generator_tab.neg_edit.toPlainText())
 
 # ---------- LoRA rows ----------
 
@@ -249,6 +337,47 @@ combos["width"].setCurrentText("1000")
 combos["aspect_ratio"].setCurrentText("Custom")
 check("Custom aspect ratio keeps a typed size", window.state.width == "1000",
       window.state.width)
+
+# ---------- megapixel slider ----------
+
+from PySide6.QtCore import Qt
+
+tab = window.generator_tab
+slider = tab.mp_slider
+mp_box = [widget for widget, attr, kind in tab.form.bindings if attr == "megapixels"][0]
+
+combos["aspect_ratio"].setCurrentText("Custom")
+window.state.megapixels = "1.0"
+tab.form.sync()
+slider.setValue(10)
+check("the megapixel budget is a draggable slider, like the inpaint Opacity slider",
+      slider.orientation() == Qt.Horizontal and slider.minimum() == 1
+      and slider.maximum() == 160 and slider.toolTip() == "Drag to change the megapixel budget",
+      (slider.orientation(), slider.minimum(), slider.maximum(), slider.toolTip()))
+
+before = (window.state.width, window.state.height)
+slider.setValue(20)
+scaled = tuple(str(v) for v in resolution.scale_to_megapixels(before[0], before[1], 2.0, 8))
+check("dragging the slider writes the budget and scales the size",
+      window.state.megapixels == "2.0"
+      and (window.state.width, window.state.height) == scaled
+      and mp_box.text() == "2.0",
+      (window.state.megapixels, window.state.width, window.state.height, mp_box.text(), scaled))
+
+mp_box.setText("3.0")
+check("typing megapixels moves the slider", slider.value() == 30, slider.value())
+
+tab.step_megapixels(+0.1)
+check("the + button moves the slider too",
+      window.state.megapixels == "3.1" and slider.value() == 31,
+      (window.state.megapixels, slider.value()))
+
+combos["aspect_ratio"].setCurrentText("16:9 (Widescreen)")
+slider.setValue(15)
+expect = tuple(str(v) for v in resolution.resolution_from_megapixels("16:9 (Widescreen)", "1.5", 8))
+check("the slider drives a preset ratio",
+      (window.state.width, window.state.height) == expect,
+      (window.state.width, window.state.height, expect))
 
 # ---------- fields hug their labels ----------
 
@@ -421,13 +550,56 @@ check("path boxes fill their rows",
 
 # ---------- art styles and chips ----------
 
+from qtui.tab_prompt_helper import ART_SCROLL_HEIGHT
+
 helper = window.prompt_helper_tab
+window.notebook.setCurrentIndex(window.notebook.indexOf(helper))
+app.processEvents()
 first_style = helper.art_grid.tags[0]
 helper.apply_art_style(first_style)
 check("art style selected", window.state.art_style == first_style, window.state.art_style)
 check("style chip highlighted", helper.art_grid.buttons[first_style].text().startswith("✓"))
 helper.apply_art_style(first_style)
 check("style toggles off", window.state.art_style == "None", window.state.art_style)
+
+# The style list is long (77 styles), so the card is capped and scrolls: the tag
+# categories below it stay on screen.
+art_scroll = helper.art_grid.chip_scroll
+check("the art style card is capped to its scroll height",
+      art_scroll is not None and art_scroll.height() == ART_SCROLL_HEIGHT,
+      str(art_scroll.height() if art_scroll else None))
+check("the style chips scroll inside the card",
+      art_scroll.verticalScrollBar().maximum() > 0,
+      str(art_scroll.verticalScrollBar().maximum()))
+check("the first style chip is visible in the capped card",
+      0 <= helper.art_grid.buttons[first_style].mapTo(art_scroll.viewport(),
+          helper.art_grid.buttons[first_style].rect().topLeft()).y() <= art_scroll.viewport().height(),
+      str(helper.art_grid.buttons[first_style].mapTo(art_scroll.viewport(),
+          helper.art_grid.buttons[first_style].rect().topLeft()).y()))
+check("the last style chip is below the cap and reached by scrolling",
+      helper.art_grid.buttons[helper.art_grid.tags[-1]].mapTo(art_scroll.viewport(),
+          helper.art_grid.buttons[helper.art_grid.tags[-1]].rect().topLeft()).y() > art_scroll.viewport().height(),
+      str(helper.art_grid.buttons[helper.art_grid.tags[-1]].mapTo(art_scroll.viewport(),
+          helper.art_grid.buttons[helper.art_grid.tags[-1]].rect().topLeft()).y()))
+check("the tag category cards are not capped",
+      all(grid.chip_scroll is None for grid in helper.tag_grids),
+      str([grid.chip_scroll is not None for grid in helper.tag_grids]))
+
+# Scrolling the card brings the last style into view without moving the page.
+art_scroll.verticalScrollBar().setValue(art_scroll.verticalScrollBar().maximum())
+app.processEvents()
+last = helper.art_grid.buttons[helper.art_grid.tags[-1]]
+check("scrolling the style card reaches the last chip",
+      0 <= last.mapTo(art_scroll.viewport(), last.rect().topLeft()).y() <= art_scroll.viewport().height(),
+      str(last.mapTo(art_scroll.viewport(), last.rect().topLeft()).y()))
+check("the chips stay inside the pane while the card scrolls",
+      all(button.mapTo(window, button.rect().topLeft()).x() + button.width()
+          <= window.notebook.mapTo(window, window.notebook.rect().topLeft()).x()
+          + window.notebook.width() for button in helper.art_grid.buttons.values()),
+      str(max(button.mapTo(window, button.rect().topLeft()).x() + button.width()
+              for button in helper.art_grid.buttons.values())))
+art_scroll.verticalScrollBar().setValue(0)
+app.processEvents()
 
 window.state.prompt = "a red fox"
 window.generator_tab.prompt_edit.setPlainText("a red fox")
@@ -531,6 +703,52 @@ window.history_tab.delete_selected()
 check("delete clears rows", window.history_tab.table.rowCount() == 0,
       str(window.history_tab.table.rowCount()))
 
+# ---------- history keyboard and tab jump ----------
+
+from qtui.tab_history import COPY_COLUMNS
+
+prompt_col, seed_col = COPY_COLUMNS
+window.db.add_entry("models/a.safetensors", "fox", "bad", 768, 768, "999",
+                    "output/a.png", "sd-cli -p fox", 3.5, "img_gen", 20, 6.0, "euler")
+window.db.add_entry("models/b.safetensors", "cat", "bad", 512, 512, "111",
+                    "output/b.png", "sd-cli -p cat", 2.0, "img_gen", 12, 7.0, "dpm2")
+window.history_tab.refresh_table()
+app.clipboard().setText("")
+window.history_tab.table.setCurrentCell(0, prompt_col)
+window.history_tab.copy_shortcut.activated.emit()
+check("Ctrl+C copies the Prompt cell", app.clipboard().text() == "cat", app.clipboard().text())
+check("the toast names the column copied", window.toast.text() == "Copied Prompt: cat",
+      window.toast.text())
+window.history_tab.table.setCurrentCell(0, seed_col)
+window.history_tab.copy_shortcut.activated.emit()
+check("Ctrl+C copies the Seed cell",
+      app.clipboard().text() == "111" and window.toast.text() == "Copied Seed: 111",
+      f"{app.clipboard().text()} / {window.toast.text()}")
+app.clipboard().setText("")
+window.history_tab.table.setCurrentCell(0, 0)
+window.history_tab.copy_shortcut.activated.emit()
+check("Ctrl+C on the ID column copies nothing", app.clipboard().text() == "",
+      app.clipboard().text())
+
+# selectRow adds to the selection in ExtendedSelection mode, so clearing first makes
+# it clear which row the key is meant to delete.
+window.history_tab.table.clearSelection()
+window.history_tab.table.selectRow(1)
+window.history_tab.delete_shortcut.activated.emit()
+check("Delete removes the selected row", window.db.count_all() == 1, str(window.db.count_all()))
+window.history_tab.table.clearSelection()
+window.history_tab.table.selectRow(0)
+window.history_tab.backspace_shortcut.activated.emit()
+check("Backspace removes the selected row", window.db.count_all() == 0, str(window.db.count_all()))
+
+window.db.add_entry("models/b.safetensors", "cat", "bad", 512, 512, "111",
+                    "output/b.png", "sd-cli -p cat", 2.0, "img_gen", 12, 7.0, "dpm2")
+window.history_tab.refresh_table()
+window.notebook.setCurrentIndex(1)
+window.history_tab.on_double_click(window.history_tab.table.item(0, 3))
+check("double-click jumps to the Generator tab", window.notebook.currentIndex() == 0,
+      str(window.notebook.currentIndex()))
+
 window.state.record_history = True
 window.set_record_history(False)
 check("recording setting persists",
@@ -539,12 +757,25 @@ window.set_record_history(True)
 
 # ---------- inpaint canvas ----------
 
-from PySide6.QtCore import QPoint, Qt
-from PySide6.QtGui import QImage
+from PySide6.QtCore import QPoint, QPointF, Qt, QCoreApplication
+from PySide6.QtGui import QImage, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QLabel
 
 canvas = window.inpaint_tab.canvas
+
+# The tool rows have to fit the pane: a row that needs more width than the pane has
+# squeezes the pills until their labels clip.
+window.notebook.setCurrentIndex(window.notebook.indexOf(window.inpaint_tab))
+app.processEvents()
+pane_right = window.notebook.mapTo(window, window.notebook.rect().topLeft()).x() + window.notebook.width()
+squished = [button.text() for button in window.inpaint_tab.findChildren(HoverButton)
+            if button.width() < button.sizeHint().width()]
+past_edge = [button.text() for button in window.inpaint_tab.findChildren(HoverButton)
+             if button.mapTo(window, button.rect().topLeft()).x() + button.width() > pane_right]
+check("the tool rows keep every pill's text width", not squished, str(squished))
+check("the tool rows fit inside the pane", not past_edge, str(past_edge))
+
 source = os.path.join(TMP, "input.png")
 image = QImage(900, 600, QImage.Format_RGB32)
 image.fill(0xFF00FF00)
@@ -552,37 +783,97 @@ image.save(source)
 
 window.state.init_img = "input.png"
 window.state.notify("init_img")
-check("canvas loaded", not canvas.mask.isNull() and canvas.base.width() == 900,
-      f"{canvas.base.width()}x{canvas.base.height()}")
-check("canvas scaled down", canvas.width() <= 480 and canvas.height() <= 320,
-      f"{canvas.width()}x{canvas.height()}")
-
-# Paint through real mouse events: press, drag, release. The mask PNG is written
-# on release, which is what the running app does.
 canvas.show()
-QTest.mousePress(canvas, Qt.LeftButton, pos=QPoint(10, 10))
-QTest.mouseMove(canvas, QPoint(40, 40))
-QTest.mouseRelease(canvas, Qt.LeftButton, pos=QPoint(40, 40))
+app.processEvents()
+check("canvas loaded", not canvas.mask.isNull() and canvas.base.width() == 900
+      and canvas.mask.width() == 900 and canvas.mask.height() == 600,
+      f"base={canvas.base.width()}x{canvas.base.height()} mask={canvas.mask.width()}x{canvas.mask.height()}")
+check("the canvas is one fixed frame with the image fitted inside it",
+      canvas.width() == 480 and canvas.zoom < 1.0,
+      f"frame={canvas.width()} zoom={round(canvas.zoom, 3)}")
+
+def view_pos(sx, sy):
+    """The point of the canvas frame that maps to a pixel of the full-resolution image."""
+    return canvas.viewport().mapFrom(canvas, canvas.mapFromScene(QPoint(sx, sy)))
+
+def paint(sx, sy, ex, ey, button=Qt.LeftButton):
+    """Press, drag and release through real mouse events, the way the app paints."""
+    start, end = view_pos(sx, sy), view_pos(ex, ey)
+    QTest.mousePress(canvas.viewport(), button, pos=start)
+    QTest.mouseMove(canvas.viewport(), end)
+    QTest.mouseRelease(canvas.viewport(), button, pos=end)
+    app.processEvents()
+
+paint(300, 150, 600, 300)
 mask_png = os.path.join(TMP, "inpaint_mask.png")
 check("mask png written", os.path.isfile(mask_png))
-painted = QImage(mask_png)
-check("mask is binary", painted.pixel(18, 18) & 0xFF == 255 and painted.pixel(500, 500) & 0xFF == 0,
-      f"{painted.pixel(18, 18) & 0xFF},{painted.pixel(500, 500) & 0xFF}")
+saved = QImage(mask_png)
+check("the mask stays at the image's full resolution",
+      saved.width() == 900 and saved.height() == 600, f"{saved.width()}x{saved.height()}")
+check("a drag paints the mask under the cursor",
+      canvas.mask.pixelColor(350, 175).green() == 255 and canvas.mask.pixelColor(50, 50).green() == 0,
+      f"{canvas.mask.pixelColor(350, 175).green()} at (350,175), "
+      f"{canvas.mask.pixelColor(50, 50).green()} at (50,50)")
+
+paint(700, 420, 700, 420)
+check("a single click paints a dot", canvas.mask.pixelColor(700, 420).green() == 255,
+      str(canvas.mask.pixelColor(700, 420).green()))
+
+def wheel(delta, modifiers, sx=240, sy=240):
+    """One wheel notch at a canvas point, the way the wheel reaches the view."""
+    target = canvas.viewport()
+    pos = QPoint(sx, sy)
+    event = QWheelEvent(QPointF(pos), QPointF(target.mapToGlobal(pos)), QPoint(0, 0),
+                        QPoint(0, delta), Qt.NoButton, modifiers,
+                        Qt.ScrollPhase.NoScrollPhase, False)
+    QCoreApplication.sendEvent(target, event)
+    app.processEvents()
+
+before = canvas.zoom
+wheel(120, Qt.NoModifier)
+check("the wheel zooms in", canvas.zoom > before, f"{round(before, 3)} -> {round(canvas.zoom, 3)}")
+wheel(120, Qt.NoModifier)
+hbar, vbar = canvas.horizontalScrollBar(), canvas.verticalScrollBar()
+check("zooming in exposes a pan range",
+      hbar.maximum() > 0 and vbar.maximum() > 0, f"hmax={hbar.maximum()} vmax={vbar.maximum()}")
+value = hbar.value()
+wheel(-120, Qt.ShiftModifier)
+check("Shift + wheel pans horizontally", hbar.value() != value, f"{value} -> {hbar.value()}")
+value = vbar.value()
+wheel(-120, Qt.ControlModifier)
+check("Ctrl + wheel pans vertically", vbar.value() != value, f"{value} -> {vbar.value()}")
+canvas.reset_zoom()
+fit = min(canvas.viewport().width() / 900, canvas.viewport().height() / 600)
+check("Reset Zoom refits the image in the frame",
+      abs(canvas.zoom - fit) < 1e-9 and hbar.value() == 0 and vbar.value() == 0,
+      f"zoom={round(canvas.zoom, 3)} fit={round(fit, 3)}")
+for _ in range(20):
+    wheel(120, Qt.NoModifier)
+check("zooming in stops at the ceiling", canvas.zoom == canvas.MAX_ZOOM, str(canvas.zoom))
+for _ in range(30):
+    wheel(-120, Qt.NoModifier)
+check("zooming out stops at the floor", canvas.zoom == canvas.MIN_ZOOM, str(canvas.zoom))
+canvas.reset_zoom()
 
 window.inpaint_tab.on_toggle(True)
 check("mask flag", "--mask inpaint_mask.png" in command_of(window), command_of(window))
 check("mask enabled state", window.state.mask_enabled is True)
 
 canvas.tool = "eraser"
-QTest.mousePress(canvas, Qt.LeftButton, pos=QPoint(10, 10))
-QTest.mouseMove(canvas, QPoint(40, 40))
-QTest.mouseRelease(canvas, Qt.LeftButton, pos=QPoint(40, 40))
-painted = QImage(mask_png)
-check("eraser clears", painted.pixel(18, 18) & 0xFF == 0, str(painted.pixel(18, 18) & 0xFF))
+paint(300, 150, 600, 300)
+check("eraser clears the mask", canvas.mask.pixelColor(350, 175).green() == 0,
+      str(canvas.mask.pixelColor(350, 175).green()))
 canvas.tool = "brush"
+paint(300, 150, 600, 300)
+check("brush paints again", canvas.mask.pixelColor(350, 175).green() == 255,
+      str(canvas.mask.pixelColor(350, 175).green()))
+paint(300, 150, 600, 300, button=Qt.RightButton)
+check("right-drag erases", canvas.mask.pixelColor(350, 175).green() == 0,
+      str(canvas.mask.pixelColor(350, 175).green()))
 
 window.inpaint_tab.canvas.clear()
-check("canvas clear button", QImage(mask_png).pixel(18, 18) & 0xFF == 0)
+check("canvas clear button", QImage(mask_png).pixelColor(350, 175).green() == 0,
+      str(QImage(mask_png).pixelColor(350, 175).green()))
 
 # ---------- inpaint controls ----------
 
@@ -597,6 +888,42 @@ check("size box sets brush and state", canvas.brush == 45 and window.state.brush
       f"brush={canvas.brush} state={window.state.brush_size}")
 tab.size_box.setText("999")
 check("size box clamps to the usable range", canvas.brush == 200, str(canvas.brush))
+check("brush size has a slider", isinstance(tab.size_slider, QSlider),
+      tab.size_slider.__class__.__name__)
+tab.size_slider.setValue(60)
+check("dragging the slider sets brush, state and the box",
+      canvas.brush == 60 and window.state.brush_size == "60" and tab.size_box.text() == "60",
+      f"brush={canvas.brush} box={tab.size_box.text()}")
+tab.size_box.setText("90")
+check("typing the size moves the slider", tab.size_slider.value() == 90,
+      str(tab.size_slider.value()))
+window.state.brush_size = "120"
+window.state.notify("brush_size")
+check("a profile load moves the box and the slider",
+      canvas.brush == 120 and tab.size_box.text() == "120" and tab.size_slider.value() == 120,
+      f"brush={canvas.brush} box={tab.size_box.text()} slider={tab.size_slider.value()}")
+check("the mask name box starts at the app's mask file", tab.name_box.text() == "inpaint_mask.png",
+      tab.name_box.text())
+tab.name_box.setText("custom_mask.png")
+check("state.mask follows the name in the box", window.state.mask == "custom_mask.png",
+      f"state.mask={window.state.mask}")
+tab.save_mask_named()
+named = os.path.join(TMP, "custom_mask.png")
+check("Save Mask writes the painted mask under the typed name", os.path.isfile(named),
+      tab.status.text())
+check("--mask uses the name in the box once the file exists",
+      "--mask custom_mask.png" in command_of(window), command_of(window))
+check("the named mask is at the image's full resolution",
+      QImage(named).width() == 900 and QImage(named).height() == 600,
+      f"{QImage(named).width()}x{QImage(named).height()}")
+paint(200, 100, 400, 200)
+check("a stroke auto-saves under the typed name",
+      QImage(named).pixelColor(300, 150).green() == 255,
+      str(QImage(named).pixelColor(300, 150).green()))
+tab.name_box.setText("inpaint_mask.png")
+check("the name box moves --mask back",
+      window.state.mask == "inpaint_mask.png" and "--mask inpaint_mask.png" in command_of(window),
+      f"state.mask={window.state.mask}")
 check("opacity is a slider", isinstance(tab.opacity_box, QSlider),
       tab.opacity_box.__class__.__name__)
 tab.opacity_box.setValue(70)
@@ -606,6 +933,25 @@ check("slider sets opacity and its readout",
 check("colour chip shows the overlay colour", isinstance(tab.swatch, Swatch)
       and tab.swatch.styleSheet().startswith("background:"), tab.swatch.styleSheet())
 
+# ---------- inpaint Input Image shares the Generator tab's ----------
+
+from qtui.widgets import path_inner
+
+gen_inner = path_inner([widget for widget, attr, kind in window.generator_tab.form.bindings
+                        if attr == "init_img" and kind == "path"][0])
+inp_inner = path_inner(tab.input_widget)
+check("inpaint tab has its own Input Image picker on the same field",
+      inp_inner.text() == "input.png" and gen_inner.text() == "input.png",
+      f"inpaint={inp_inner.text()} generator={gen_inner.text()}")
+inp_inner.setText("models/other.png")
+check("picking in the inpaint tab writes the Generator tab's box",
+      window.state.init_img == "models/other.png" and gen_inner.text() == "models/other.png",
+      f"state={window.state.init_img} generator={gen_inner.text()}")
+window.state.init_img = "input.png"
+window.state.notify("init_img")
+check("the Generator tab's Input Image fills the inpaint box", inp_inner.text() == "input.png",
+      inp_inner.text())
+
 # ---------- gallery ----------
 
 QImage(64, 64, QImage.Format_RGB32).save(os.path.join(TMP, "output", "one.png"))
@@ -614,6 +960,71 @@ window.gallery_tab.refresh_gallery()
 count = len(glob.glob(os.path.join(TMP, "output", "*.png")))
 check("gallery cards", window.gallery_tab.grid.count() == count >= 2,
       f"grid={window.gallery_tab.grid.count()} files={count}")
+
+from qtui.tab_gallery import columns_for
+
+check("the card count follows the pane width",
+      columns_for(617) == 2 and columns_for(996) == 4,
+      f"{columns_for(617)} {columns_for(996)}")
+
+def card_rows():
+    """Which grid rows the cards are in, so a re-wrap is visible."""
+    grid = window.gallery_tab.grid
+    return len({grid.getItemPosition(grid.indexOf(card))[0]
+                for card in window.gallery_tab.cards})
+
+def clipped_cards():
+    """Cards whose right edge is past the right edge of the tab pane."""
+    page = window.notebook
+    right = page.mapTo(window, page.rect().topLeft()).x() + page.width()
+    return [card.text()[:12] for card in window.gallery_tab.cards
+            if card.mapTo(window, card.rect().topLeft()).x() + card.width() > right]
+
+for name in ("three", "four", "five", "six", "seven", "eight"):
+    QImage(64, 64, QImage.Format_RGB32).save(os.path.join(TMP, "output", f"{name}.png"))
+window.gallery_tab.refresh_gallery()
+
+gallery_index = window.notebook.indexOf(window.gallery_tab)
+window.notebook.setCurrentIndex(gallery_index)
+window.resize(1000, 820)
+app.processEvents()
+rows_narrow = card_rows()
+check("the cards fit inside the pane", not clipped_cards(), str(clipped_cards()))
+window.resize(1600, 820)
+app.processEvents()
+rows_wide = card_rows()
+check("a wider pane wraps the cards into fewer rows",
+      rows_wide < rows_narrow, f"narrow={rows_narrow} wide={rows_wide}")
+check("the cards fit after the window is widened", not clipped_cards(), str(clipped_cards()))
+window.resize(1280, 820)
+app.processEvents()
+
+# ---------- compare mode ----------
+
+window.output_panel.set_output("output/one.png")
+tab.compare_button.click()
+check("Compare shows the divider view and hides the canvas",
+      not tab.compare.isHidden() and tab.canvas.isHidden(),
+      f"compare hidden={tab.compare.isHidden()} canvas hidden={tab.canvas.isHidden()}")
+check("the input image is the left side", tab.compare.old.width() == 900,
+      str(tab.compare.old.width()))
+check("the latest output is the right side", tab.compare.new.width() == 64,
+      str(tab.compare.new.width()))
+QTest.mousePress(tab.compare, Qt.LeftButton, pos=QPoint(120, 240))
+QTest.mouseMove(tab.compare, QPoint(400, 240))
+QTest.mouseRelease(tab.compare, Qt.LeftButton, pos=QPoint(400, 240))
+app.processEvents()
+check("dragging the divider moves the reveal", abs(tab.compare.fraction - 400 / 480) < 1e-6,
+      str(round(tab.compare.fraction, 3)))
+QTest.mousePress(tab.compare, Qt.LeftButton, pos=QPoint(20, 240))
+QTest.mouseRelease(tab.compare, Qt.LeftButton, pos=QPoint(20, 240))
+check("dragging left reveals more of the new image", tab.compare.fraction < 0.5,
+      str(round(tab.compare.fraction, 3)))
+tab.compare_button.click()
+check("Compare off puts the canvas back", not tab.canvas.isHidden() and tab.compare.isHidden(),
+      f"canvas hidden={tab.canvas.isHidden()} compare hidden={tab.compare.isHidden()}")
+check("the status line goes back to the mask", tab.status.text() == tab.mask_status,
+      tab.status.text())
 
 # ---------- binary mode visibility ----------
 
@@ -626,6 +1037,58 @@ window.generator_tab.update_layout_for_binary_mode()
 check("server rows hidden", all(w.isHidden() for w in window.generator_tab.server_widgets))
 check("cli output row back", all(not w.isHidden() for w in window.generator_tab.cli_widgets))
 
+# Picking the binary in the box is what switches the rows, as in the Tk app.
+window.generator_tab.binary_combo.setCurrentText("sd-server")
+app.processEvents()
+check("choosing sd-server hides negative prompt, batch and output",
+      window.generator_tab.neg_box.isHidden() and window.generator_tab.neg_label.isHidden()
+      and window.generator_tab.batch_row.isHidden()
+      and window.generator_tab.output_row.isHidden(),
+      f"neg={window.generator_tab.neg_box.isHidden()} batch={window.generator_tab.batch_row.isHidden()} out={window.generator_tab.output_row.isHidden()}")
+check("choosing sd-server shows Listen IP / Port",
+      not window.generator_tab.listen_row.isHidden())
+check("the command drops the CLI-only flags", "-o output/" not in command_of(window),
+      command_of(window))
+window.generator_tab.binary_combo.setCurrentText("sd-cli")
+app.processEvents()
+check("sd-cli brings the CLI rows back",
+      not window.generator_tab.neg_box.isHidden()
+      and not window.generator_tab.batch_row.isHidden()
+      and not window.generator_tab.output_row.isHidden()
+      and window.generator_tab.listen_row.isHidden())
+
+# ---------- combo type filtering ----------
+
+from PySide6.QtWidgets import QComboBox, QCompleter
+
+# The model row is a path container, so the combo inside it is the one to check.
+model_row = next(w for (w, attr, kind) in window.generator_tab.form.bindings
+                 if attr == "model")
+model_combo = model_row.findChild(QComboBox)
+check("model dropdowns filter as you type",
+      model_combo.lineEdit().completer().filterMode() == Qt.MatchContains
+      and model_combo.lineEdit().completer().completionMode() == QCompleter.PopupCompletion,
+      f"filter={model_combo.lineEdit().completer().filterMode()}")
+
+# ---------- art style follows the form ----------
+
+from art_styles import ART_STYLES
+
+style = ART_STYLES[0][0]
+art_combo = next(w for (w, attr, kind) in window.generator_tab.form.bindings
+                 if attr == "art_style" and isinstance(w, QComboBox))
+art_combo.setCurrentText(style)
+app.processEvents()
+check("the helper's art combo follows the form",
+      window.prompt_helper_tab.combo_art_style.currentText() == style,
+      window.prompt_helper_tab.combo_art_style.currentText())
+check("the art chip is re-highlighted", window.prompt_helper_tab.art_grid.buttons[style].text() == f"✓ {style}",
+      window.prompt_helper_tab.art_grid.buttons[style].text())
+art_combo.setCurrentText("None")
+app.processEvents()
+check("the chip highlight clears", window.prompt_helper_tab.art_grid.buttons[style].text() == f"+ {style}",
+      window.prompt_helper_tab.art_grid.buttons[style].text())
+
 # ---------- clipboard ----------
 
 window.copy_command()
@@ -637,6 +1100,79 @@ check("clipboard copy", app.clipboard().text() == shlex.join(build_command(windo
 window.show_toast("hello toast")
 check("toast text", window.toast.text() == "hello toast", window.toast.text())
 check("toast shown", not window.toast.isHidden())
+
+# ---------- output preview fallback ----------
+
+old_png = os.path.join(TMP, "output", "old_out.png")
+new_png = os.path.join(TMP, "output", "new_out.png")
+QPixmap(40, 30).save(old_png)
+QPixmap(60, 50).save(new_png)
+now = time.time()
+os.utime(old_png, (now - 1000, now - 1000))
+os.utime(new_png, (now + 1000, now + 1000))
+window.output_panel.set_output("output/missing.png")
+check("the preview falls back to the newest output file",
+      window.output_panel.path == new_png, str(window.output_panel.path))
+check("the location shows the fallback path",
+      window.output_panel.label_path.text() == new_png, window.output_panel.label_path.text())
+check("the fallback is previewed", not window.output_panel.preview.pixmap().isNull())
+
+opened = []
+window.output_panel.open_file = lambda: opened.append(1)
+QTest.mouseClick(window.output_panel.label_path, Qt.LeftButton)
+check("the location label opens the file on click",
+      opened and window.output_panel.label_path.cursor().shape() == Qt.PointingHandCursor,
+      f"clicked={len(opened)} cursor={window.output_panel.label_path.cursor().shape()}")
+
+# ---------- video reference preview ----------
+
+from qtui.tab_generator import ThumbLabel, preview_source
+
+frames_dir = os.path.join(TMP, "ref_video")
+os.makedirs(frames_dir, exist_ok=True)
+QPixmap(40, 30).save(os.path.join(frames_dir, "frame_001.png"))
+QPixmap(40, 30).save(os.path.join(frames_dir, "frame_002.png"))
+check("a video directory previews its first frame",
+      preview_source("ref_video") == os.path.join(frames_dir, "frame_001.png"),
+      str(preview_source("ref_video")))
+check("a missing path has no preview source", preview_source("no_such_dir") is None)
+thumb = ThumbLabel(lambda: "ref_video")
+thumb.set_path("ref_video")
+check("the reference cell shows the frame",
+      not thumb.pixmap().isNull() and thumb.text() == "",
+      f"pixmap={not thumb.pixmap().isNull()} text={thumb.text()!r}")
+
+# ---------- profile seconds derivation ----------
+
+import qtui.profiles as profiles
+
+with open(os.path.join(TMP, "profiles", "nosec.env"), "w") as fh:
+    fh.write("MODE=vid_gen\nVIDEO_FRAMES=48\nFPS=24\n")
+profiles.load(window.state, "nosec")
+check("a profile without VIDEO_SECONDS derives Seconds from Frames/FPS",
+      window.state.video_seconds == "2.0", window.state.video_seconds)
+
+# ---------- lora picker ----------
+
+import qtui.tab_generator as gen_module
+
+picked_lora = os.path.join(TMP, "lora", "picked.safetensors")
+open(picked_lora, "w").write("x")
+rows_before = len(window.state.lora_rows)
+real_native_file = gen_module.native_file
+gen_module.native_file = lambda parent, title, pattern="": picked_lora
+window.generator_tab.browse_lora_dir()
+check("the > pill adds a row for the picked file",
+      len(window.state.lora_rows) == rows_before + 1
+      and window.state.lora_rows[-1]["path"] == "lora/picked.safetensors",
+      str([r["path"] for r in window.state.lora_rows]))
+check("the > pill is in the LoRA head",
+      any(b.text() == ">" for b in window.generator_tab.findChildren(HoverButton)),
+      str([b.text() for b in window.generator_tab.findChildren(HoverButton)]))
+gen_module.native_file = real_native_file
+# Loading a profile and adding a LoRA row write the state directly, not through a
+# form field, so the command preview is refreshed by hand to match.
+window.refresh_command()
 
 # ---------- run lifecycle ----------
 
@@ -656,7 +1192,10 @@ window.terminal_panel.clear()
 window.terminal_panel.append("nothing here\nusing seed 12345\n")
 check("seed read from cli output", window._extract_seed() == "12345", window._extract_seed())
 check("history recorded", window.db.count_all() == 1, str(window.db.count_all()))
-check("output panel set", window.output_panel.path == "output/output_%03d.png", str(window.output_panel.path))
+# The run's configured name is not on disk, so the newest output file is previewed,
+# the same fallback the Tk app uses.
+check("output panel shows the newest output file", window.output_panel.path == new_png,
+      str(window.output_panel.path))
 check("log pane has output", "using seed 12345" in window.terminal_panel.content(),
       window.terminal_panel.content()[:120])
 
@@ -789,6 +1328,19 @@ banned = ["DISPLAY", "WAYLAND", "zenity", "gi.repository", "tkinter", "os.enviro
 hits = [word for word in banned if word in joined]
 check("no display-server branches", not hits, str(hits))
 check("native dialogs only", "QFileDialog" in joined and "QFileDialog.getOpenFileName" in joined)
+
+# ---------- quit confirmation ----------
+# Last, because closing the window stops the event loop the other checks run on.
+
+QMessageBox.question = staticmethod(lambda *a, **k: QMessageBox.Cancel)
+window.runner.is_running = True
+window.close()
+check("closing keeps a running generation when the answer is Cancel",
+      window.runner.is_running, str(window.runner.is_running))
+QMessageBox.question = staticmethod(lambda *a, **k: QMessageBox.Ok)
+window.close()
+check("closing kills the generation when the answer is Ok", not window.runner.is_running,
+      str(window.runner.is_running))
 
 # ---------- report ----------
 

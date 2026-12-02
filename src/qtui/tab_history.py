@@ -21,6 +21,8 @@ PER_PAGE = 20
 COLUMNS = ("ID", "Timestamp", "Mode", "Prompt", "Size", "Seed",
            "Steps", "CFG", "Time", "Sampler", "Output File")
 WIDTHS = (40, 140, 70, 320, 70, 100, 50, 50, 60, 90, 180)
+# The columns Ctrl+C copies: Prompt and Seed, the same two Tk's binding gates on.
+COPY_COLUMNS = (COLUMNS.index("Prompt"), COLUMNS.index("Seed"))
 
 
 class HistoryTab(QWidget):
@@ -77,8 +79,16 @@ class HistoryTab(QWidget):
         self.lbl_count = QLabel("")
         nav.addWidget(self.lbl_count)
 
-        copy_shortcut = QShortcut(QKeySequence("Ctrl+C"), self)
-        copy_shortcut.activated.connect(self.copy_selection)
+        # Ctrl+C copies the Prompt or Seed cell, the same gating as Tk's binding on
+        # the history tree, and Delete / Backspace delete the selected rows. The
+        # context is scoped to the table, so these keys in a text box never reach
+        # the history tab.
+        self.copy_shortcut = QShortcut(QKeySequence("Ctrl+C"), self.table, self.copy_selection)
+        self.copy_shortcut.setContext(Qt.WidgetWithChildrenShortcut)
+        self.delete_shortcut = QShortcut(QKeySequence("Delete"), self.table, self.delete_selected)
+        self.delete_shortcut.setContext(Qt.WidgetWithChildrenShortcut)
+        self.backspace_shortcut = QShortcut(QKeySequence("Backspace"), self.table, self.delete_selected)
+        self.backspace_shortcut.setContext(Qt.WidgetWithChildrenShortcut)
 
         layout = QVBoxLayout(self)
         layout.addLayout(header)
@@ -150,12 +160,15 @@ class HistoryTab(QWidget):
         self.app.show_toast(f"Deleted {len(ids)} entr{'y' if len(ids) == 1 else 'ies'}")
 
     def copy_selection(self):
-        items = self.table.selectedItems()
-        if not items:
+        """Ctrl+C copies the selected Prompt or Seed cell, the same gating as Tk:
+        those are the cells worth copying, and the toast names which one was copied."""
+        item = self.table.currentItem()
+        if not item or item.column() not in COPY_COLUMNS:
             return
-        text = items[0].text()
+        text = item.text()
         self.app.copy_to_clipboard(text)
-        self.app.show_toast(f"Copied: {text[:60]}{'...' if len(text) > 60 else ''}")
+        name = COLUMNS[item.column()]
+        self.app.show_toast(f"Copied {name}: {text[:60]}{'...' if len(text) > 60 else ''}")
 
     def on_double_click(self, item):
         row = item.row()
@@ -181,6 +194,8 @@ class HistoryTab(QWidget):
         if sampler:
             state.sampler = sampler
         self.app.generator_tab.sync_from_state()
+        # Jump to the Generator so the loaded parameters are on screen, as Tk does.
+        self.app.notebook.setCurrentIndex(0)
         self.app.show_toast(f"Loaded parameters from Run #{rec_id}")
 
     def paint_record(self):
@@ -198,6 +213,6 @@ class HistoryTab(QWidget):
         QMessageBox.information(
             self, "History Log Shortcuts & Help",
             "• Selection: drag rows, Shift+Click for a range, Ctrl+Click to toggle.\n"
-            "• Delete Entries: 'Delete Selected', or right-click → Delete Selected.\n"
-            "• Copy Cell Value: Ctrl+C copies the selected cell.\n"
+            "• Delete Entries: 'Delete Selected', or press Delete / Backspace.\n"
+            "• Copy Cell Value: Ctrl+C copies the Prompt or Seed cell.\n"
             "• Load Parameters: double-click a row to fill the Generator.")

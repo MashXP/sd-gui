@@ -22,3 +22,5 @@ output/*
 _legacy
 data.db
 settings.json
+# The mask the inpaint canvas writes in the workspace
+inpaint_mask.png

@@ -13,9 +13,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Native desktop file picker for every path field, with extension filters and pump-based Tk responsiveness.
 - Hires Fix upscaler, target size, tile size and sigma fields; upscale-mode ESRGAN fields; ControlNet fields with the `controlnet=cpu` backend option.
 - Inpaint tab: brush/eraser tools, mask colour and opacity controls, and `--mask` emission.
+- Qt port: wheel zoom and Shift/Ctrl pan on the inpaint canvas, brush size slider, editable mask file name with a Save Mask button, and a compare view with a draggable divider.
+- Qt port: the Art Styles card is capped to three rows and scrolls, so the tag categories below it stay in view.
+- Qt port: output gallery cards wrap to the pane width and re-wrap when the window is resized.
 
 ### Changed
 - Reference rows use `REF_IMAGE`/`REF_VIDEO`/`REF_AUDIO`/`REF_VIDEO_AUDIO` profile keys as comma lists.
+- The `>` path picker pills are widened so the glyph is not clipped, and the inpaint tool row is split so every button keeps its text width.
+- `inpaint_mask.png`, the mask the inpaint canvas writes in the workspace, is gitignored.
 
 ## [1.1.0] - 2026-07-30
 

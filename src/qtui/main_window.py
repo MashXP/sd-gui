@@ -6,6 +6,7 @@ finished run straight to this window, so no polling loop is needed. File
 picking is QFileDialog, which is native on Windows, macOS and Linux.
 """
 
+import glob
 import os
 import re
 import random
@@ -14,7 +15,7 @@ import shlex
 from PySide6.QtCore import QPoint, Qt, QTimer
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
-    QApplication, QHBoxLayout, QLabel, QMenu, QPlainTextEdit, QSplitter,
+    QApplication, QHBoxLayout, QLabel, QMenu, QMessageBox, QPlainTextEdit, QSplitter,
     QTabWidget, QVBoxLayout, QWidget,
 )
 
@@ -65,7 +66,12 @@ class OutputPanel(QWidget):
         loc = QHBoxLayout()
         loc.addWidget(QLabel("Location:"))
         self.label_path = QLabel("No output file generated in this session yet.")
-        self.label_path.setStyleSheet(f"color: {TEXT_SECONDARY};")
+        # The path is a link: accent colour, hand cursor, and a click opens the file,
+        # as the Tk label does.
+        self.label_path.setStyleSheet(f"color: {ACCENT};")
+        self.label_path.setCursor(Qt.PointingHandCursor)
+        self.label_path.mousePressEvent = lambda event: self.open_file()
+        self.label_path.setTextInteractionFlags(Qt.NoTextInteraction)
         loc.addWidget(self.label_path, 1)
 
         self.preview = QLabel("No images generated in this session yet.\n\n"
@@ -109,14 +115,36 @@ class OutputPanel(QWidget):
         layout.addWidget(self.app.status_label)
         layout.addWidget(self.preview, 1)
 
+    def newest_output(self):
+        """The most recently modified file in the output folder, the same fallback
+        the Tk preview uses when the configured output name is not on disk."""
+        if not os.path.isdir(OUTPUT_DIR):
+            return None
+        files = []
+        for pattern in ("*.png", "*.jpg", "*.jpeg", "*.webp", "*.mp4"):
+            files.extend(glob.glob(os.path.join(OUTPUT_DIR, pattern)))
+        if not files:
+            return None
+        return max(files, key=os.path.getmtime)
+
     def set_output(self, path):
-        """Shows the finished file, scaled to the panel."""
-        self.path = path
-        self.label_path.setText(path)
+        """Shows the finished file, scaled to the panel. When the path the box
+        describes is not on disk, the newest output file is previewed instead, so a
+        server or batch run whose name differs from the box still shows a picture."""
         full = path if os.path.isabs(path) else os.path.join(WORKSPACE_DIR, path)
-        pix = QPixmap(full) if os.path.isfile(full) else QPixmap()
+        if not os.path.isfile(full):
+            full = self.newest_output()
+            if not full:
+                self.path = path
+                self.label_path.setText(path)
+                self.preview.setText(path)
+                self.preview.setPixmap(QPixmap())
+                return
+        self.path = full
+        self.label_path.setText(full)
+        pix = QPixmap(full)
         if pix.isNull():
-            self.preview.setText(path)
+            self.preview.setText(full)
             self.preview.setPixmap(QPixmap())
             return
         self.preview.setText("")
@@ -209,6 +237,10 @@ class MainWindow(QWidget):
 
         self.build_ui()
 
+        # The inpaint tab and the Generator tab share one Input Image, so picking the
+        # image in either tab writes the box in the other.
+        self.state.watch("init_img", self.sync_init_img)
+
         self.state.scan_models()
         self.state.profile_list = profile_names()
         self.generator_tab.set_profiles(self.state.profile_list)
@@ -275,6 +307,13 @@ class MainWindow(QWidget):
         return button
 
     # ---------- command preview ----------
+
+    def sync_init_img(self):
+        """Shows the same Input Image path in both boxes: the inpaint tab's picker and
+        the Generator tab's Image-to-Image row."""
+        value = self.state.init_img
+        self.inpaint_tab.set_input_text(value)
+        self.generator_tab.set_init_img_text(value)
 
     def refresh_command(self):
         self.output_panel.command.setPlainText(shlex.join(build_command(self.state)))
@@ -492,8 +531,17 @@ class MainWindow(QWidget):
         self._toast_timer.start(duration)
 
     def closeEvent(self, event):
-        """Stops a running generation before the window goes away."""
+        """Asks before killing a running generation, then stops the window's process.
+        Closing the window on an accidental click must not end a long run silently."""
         if self.runner.is_running:
+            answer = QMessageBox.question(
+                self, "Quit",
+                "A model generation process is currently running. "
+                "Do you want to terminate it and quit?",
+                QMessageBox.Ok | QMessageBox.Cancel, QMessageBox.Cancel)
+            if answer != QMessageBox.Ok:
+                event.ignore()
+                return
             self.runner.kill()
         event.accept()
 

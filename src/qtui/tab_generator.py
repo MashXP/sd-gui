@@ -2,24 +2,27 @@
 
 import os
 
-from PySide6.QtCore import QSignalBlocker, Qt, QSize
-from PySide6.QtGui import QPixmap
+from PySide6.QtCore import QSignalBlocker, Qt
+from PySide6.QtGui import QKeySequence, QShortcut, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView, QCheckBox, QDialog, QFileDialog, QFormLayout, QGridLayout,
-    QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPlainTextEdit,
-    QScrollArea, QVBoxLayout, QWidget,
+    QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QScrollArea,
+    QSlider, QVBoxLayout, QWidget,
 )
 
 import resolution
+import settings_store
 from art_styles import ART_STYLES
 
 from .command import build_command
 from .state import WORKSPACE_DIR
+from .theme import TEXT_SECONDARY
 from .widgets import (
-    AUDIO_FILTER, FIELD_WIDTH, IMAGE_FILTER, LABEL2_WIDTH, LORA_FILTER, MODEL_FILTER,
-    UPSCALE_FILTER, VIDEO_FILTER, ICON_WIDTH, LABEL_WIDTH, Combo, Form, HoverButton,
-    Section, fill_column, fill_path, native_directory, native_file, pair_field,
-    path_inner, set_path_text,
+    AUDIO_FILTER, DEFAULT_NEG_LINES, DEFAULT_PROMPT_LINES, FIELD_WIDTH, IMAGE_FILTER,
+    LABEL2_WIDTH, LORA_FILTER, MAX_LINES, MIN_LINES, MODEL_FILTER, UPSCALE_FILTER,
+    VIDEO_FILTER, ICON_WIDTH, LABEL_WIDTH, PILL_WIDTH, Combo, Form, HoverButton, ResizableText,
+    Section, add_word_deletion, fill_column, fill_path, native_directory, native_file,
+    pair_field, path_inner, set_path_text,
 )
 
 # label, file filter, is a directory, and whether the row has an image preview cell.
@@ -57,6 +60,26 @@ MODE_SECTIONS = {
 MP_MIN = 0.1
 MP_MAX = 16.0
 
+# The frame names a video-directory preview cell shows, same list as the Tk app.
+IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".bmp")
+
+
+def preview_source(path):
+    """The image a path previews: the file itself, or the alphabetically first
+    frame when the path is a video frame directory. None when it is missing, as in
+    Tk's ref_preview_source. The row thumbnail and the preview window share this one.
+    """
+    full = os.path.join(WORKSPACE_DIR, path) if path and not os.path.isabs(path) else path
+    if not full:
+        return None
+    if os.path.isdir(full):
+        frames = sorted(name for name in os.listdir(full)
+                        if name.lower().endswith(IMAGE_EXTS))
+        if not frames:
+            return None
+        full = os.path.join(full, frames[0])
+    return full if os.path.isfile(full) else None
+
 
 class ThumbLabel(QLabel):
     """A fixed preview cell; a click opens the image in its own window."""
@@ -70,8 +93,8 @@ class ThumbLabel(QLabel):
         self.mousePressEvent = self.open_preview
 
     def set_path(self, path):
-        full = os.path.join(WORKSPACE_DIR, path) if path and not os.path.isabs(path) else path
-        if not full or not os.path.isfile(full):
+        full = preview_source(path)
+        if not full:
             self.setPixmap(QPixmap())
             self.setText("?" if path else "")
             return
@@ -84,18 +107,32 @@ class ThumbLabel(QLabel):
         self.setPixmap(pix.scaled(THUMB, THUMB, Qt.KeepAspectRatio, Qt.SmoothTransformation))
 
     def open_preview(self, event):
-        path = self.path_getter()
-        full = os.path.join(WORKSPACE_DIR, path) if path and not os.path.isabs(path) else path
-        if not full or not os.path.isfile(full):
+        full = preview_source(self.path_getter())
+        if not full:
             return
-        pix = QPixmap(full)
-        if pix.isNull():
+        preview = QPixmap(full).scaled(400, 400, Qt.KeepAspectRatio,
+                                       Qt.SmoothTransformation)
+        if preview.isNull():
             return
         dialog = QDialog(self)
         dialog.setWindowTitle(os.path.basename(full))
+        layout = QVBoxLayout(dialog)
+        layout.setContentsMargins(10, 10, 10, 10)
+        layout.setSpacing(4)
         label = QLabel(dialog)
-        label.setPixmap(pix.scaled(400, 400, Qt.KeepAspectRatio, Qt.SmoothTransformation))
-        dialog.resize(label.pixmap().size() + QSize(20, 40))
+        label.setPixmap(preview)
+        layout.addWidget(label)
+        # The full path is captioned under the picture, wrapped to the image width,
+        # as in the Tk preview window.
+        caption = QLabel(full, dialog)
+        caption.setStyleSheet(f"color: {TEXT_SECONDARY};")
+        caption.setWordWrap(True)
+        caption.setMaximumWidth(preview.width())
+        layout.addWidget(caption)
+        # Escape closes it, the same as Tk's binding, and the window is fixed to the
+        # image plus the caption line so it opens exactly around the picture.
+        QShortcut(QKeySequence("Escape"), dialog, activated=dialog.close)
+        dialog.setFixedSize(preview.width() + 20, preview.height() + 56)
         dialog.exec()
 
 
@@ -104,6 +141,11 @@ class GeneratorTab(QWidget):
         super().__init__()
         self.app = app
         self.state = app.state
+        settings = settings_store.read_settings()
+        self._prompt_lines = self._clamped_lines(settings.get("prompt_lines"),
+                                                 DEFAULT_PROMPT_LINES)
+        self._neg_lines = self._clamped_lines(settings.get("neg_prompt_lines"),
+                                              DEFAULT_NEG_LINES)
         self.form = Form(self.state, app.refresh_command)
         self.sections = {}
         self.lora_container = None
@@ -113,8 +155,10 @@ class GeneratorTab(QWidget):
         self.ref_groups = {}
         self.ref_add = {}
         self.ref_browse = {}
-        self.prompt_edit = QPlainTextEdit()
-        self.neg_edit = QPlainTextEdit()
+        self.prompt_box = ResizableText(self._prompt_lines, self.on_prompt_height)
+        self.neg_box = ResizableText(self._neg_lines, self.on_neg_height)
+        self.prompt_edit = self.prompt_box.text
+        self.neg_edit = self.neg_box.text
         self.profile_combo = Combo()
         self.save_name = QLineEdit()
         self.server_widgets = []
@@ -196,7 +240,11 @@ class GeneratorTab(QWidget):
     def build_form(self, form):
         base = self.section("Base Generation")
         base.setChecked(True)
-        base.add(self.field_row("Binary Mode", self.form.combo("binary", ["sd-cli", "sd-server"], editable=False)))
+        # The binary decides which rows the form shows: sd-server has no negative
+        # prompt, batch or output filename, and gains Listen IP / Port.
+        binary_combo = self.binary_combo = self.form.combo("binary", ["sd-cli", "sd-server"], editable=False)
+        binary_combo.currentTextChanged.connect(self.update_layout_for_binary_mode)
+        base.add(self.field_row("Binary Mode", binary_combo))
         # The mode decides which option sections the form shows, so picking one both
         # hides the sections it ignores and rebuilds the command preview.
         mode_combo = self.form.combo("mode", ["img_gen", "adetailer", "vid_gen", "convert", "upscale", "metadata"], editable=False)
@@ -221,15 +269,20 @@ class GeneratorTab(QWidget):
         prompt_section = self.section("Prompts")
         prompt_section.setChecked(True)
         self.prompt_edit.setPlainText(self.state.prompt)
-        self.prompt_edit.setFixedHeight(90)
         self.prompt_edit.textChanged.connect(self.on_prompt_changed)
+        # Ctrl+Delete / Ctrl+BackSpace delete a word, as the Tk prompt boxes do.
+        add_word_deletion(self.prompt_edit)
+        add_word_deletion(self.neg_edit)
         prompt_section.add(QLabel("Prompt"))
-        prompt_section.add(self.prompt_edit)
+        prompt_section.add(self.prompt_box)
         self.neg_edit.setPlainText(self.state.neg_prompt)
-        self.neg_edit.setFixedHeight(70)
         self.neg_edit.textChanged.connect(self.on_prompt_changed)
-        prompt_section.add(QLabel("Negative Prompt"))
-        prompt_section.add(self.neg_edit)
+        # sd-server has no -n flag, so the negative prompt row is hidden with the
+        # other CLI-only rows, as Tk's grid_remove does.
+        neg_label = self.neg_label = QLabel("Negative Prompt")
+        prompt_section.add(neg_label)
+        prompt_section.add(self.neg_box)
+        self.cli_widgets.extend([neg_label, self.neg_box])
         form.addWidget(prompt_section)
 
         params = self.section("Resolution & Sampling")
@@ -258,15 +311,34 @@ class GeneratorTab(QWidget):
             button.setToolTip(f"{'Decrease' if step < 0 else 'Increase'} megapixels by 0.1")
             button.clicked.connect(lambda _, s=step: self.step_megapixels(s))
             mp_row.addWidget(button)
+        # The budget is dragged, as the inpaint Opacity slider is: the box keeps the
+        # exact number, the slider moves it in 0.1 steps, and the image size follows.
+        self.mp_slider = QSlider(Qt.Horizontal)
+        self.mp_slider.setRange(int(MP_MIN * 10), int(MP_MAX * 10))
+        self.mp_slider.setSingleStep(1)
+        self.mp_slider.setFixedWidth(120)
+        self.mp_slider.setToolTip("Drag to change the megapixel budget")
+        self.mp_slider.setValue(int(round(float(self.state.megapixels) * 10)))
+        self.mp_slider.valueChanged.connect(self.on_mp_slider)
+        mp_row.addWidget(self.mp_slider)
         mp_row.addWidget(QLabel("MP"))
+        # The step box, the "/ step" text and the readout move to the row below: the
+        # slider is 120 px wide, and all of them in one row is wider than the pane,
+        # which widens the form and clips the path fields.
+        params.add_layout(mp_row)
+        step_row = QHBoxLayout()
+        step_row.setContentsMargins(0, 0, 0, 0)
+        step_row.setSpacing(6)
+        # The box starts at the same x as the Megapixels box, so the columns line up.
+        step_row.addSpacing(LABEL_WIDTH + 6)
         mult_edit = self.form.line("res_multiple", width=60)
         mult_edit.textChanged.connect(self.on_resolution_change)
-        mp_row.addWidget(mult_edit)
-        mp_row.addWidget(QLabel("/ step"))
+        step_row.addWidget(mult_edit)
+        step_row.addWidget(QLabel("/ step"))
         # The readout sits at the right edge of the row, as in Tk's packed row.
-        mp_row.addStretch(1)
-        mp_row.addWidget(self.readout)
-        params.add_layout(mp_row)
+        step_row.addStretch(1)
+        step_row.addWidget(self.readout)
+        params.add_layout(step_row)
         params.add(self.two_fields("Steps", self.form.line("steps", width=70),
                                    "CFG", self.form.line("cfg", width=70)))
         seed_row = QHBoxLayout()
@@ -283,12 +355,16 @@ class GeneratorTab(QWidget):
         seed_row.addWidget(seed_check)
         seed_row.addStretch(1)
         params.add_layout(seed_row)
-        params.add(self.two_fields("Max VRAM", self.form.line("max_vram", width=80),
-                                   "Batch", self.form.line("batch_count", width=60)))
-        output_row = self.path_row("Output Filename", "output", "Select Output", IMAGE_FILTER)
+        params.add(self.field_row("Max VRAM", self.form.line("max_vram", width=80)))
+        # Tk's Batch Count / Index row: the batch box and the begin-index box side by
+        # side. Both feed CLI-only flags, so the row is hidden for sd-server.
+        batch_row = self.batch_row = self.two_fields("Batch Count", self.form.line("batch_count", width=60),
+                                    "Begin Idx", self.form.line("output_begin_idx", width=60))
+        output_row = self.output_row = self.path_row("Output Filename", "output", "Select Output", IMAGE_FILTER)
+        params.add(batch_row)
         params.add(output_row)
-        self.cli_widgets.append(output_row)
-        listen_row = self.two_fields("Listen IP", self.form.line("listen_ip", width=120),
+        self.cli_widgets.extend([batch_row, output_row])
+        listen_row = self.listen_row = self.two_fields("Listen IP", self.form.line("listen_ip", width=120),
                                      "Port", self.form.line("listen_port", width=70))
         params.add(listen_row)
         self.server_widgets.append(listen_row)
@@ -348,8 +424,15 @@ class GeneratorTab(QWidget):
         add.setFixedWidth(ICON_WIDTH)
         add.setToolTip("Add a LoRA row")
         add.clicked.connect(self.add_lora_row)
+        # The second pill picks a LoRA file from anywhere on disk and appends a row
+        # for it, as Tk's ">" does.
+        pick = HoverButton(">")
+        pick.setFixedWidth(PILL_WIDTH)
+        pick.setToolTip("Pick a LoRA file and add a row for it")
+        pick.clicked.connect(self.browse_lora_dir)
         tail = QHBoxLayout()
         tail.addWidget(add)
+        tail.addWidget(pick)
         tail.addStretch(1)
         lora.add_layout(tail)
         self.add_lora_row()
@@ -412,7 +495,7 @@ class GeneratorTab(QWidget):
             head_layout.addWidget(add)
             self.ref_add[kind] = add
             browse = HoverButton(">")
-            browse.setFixedWidth(ICON_WIDTH)
+            browse.setFixedWidth(PILL_WIDTH)
             browse.setToolTip(f"Pick a {label.lower()} and add it as a row")
             browse.clicked.connect(lambda _, k=kind: self.browse_ref_file(k))
             head_layout.addWidget(browse)
@@ -592,6 +675,27 @@ class GeneratorTab(QWidget):
         self.state.neg_prompt = self.neg_edit.toPlainText()
         self.app.refresh_command()
 
+    @staticmethod
+    def _clamped_lines(value, default):
+        """Reads a stored line count, falling back to the default on junk."""
+        try:
+            lines = int(value)
+        except (TypeError, ValueError):
+            return default
+        return max(MIN_LINES, min(lines, MAX_LINES))
+
+    def on_prompt_height(self, lines, committed):
+        """Keeps the dragged prompt height, persisting it when a drag is released."""
+        self._prompt_lines = lines
+        if committed:
+            settings_store.write_setting("prompt_lines", lines)
+
+    def on_neg_height(self, lines, committed):
+        """Keeps the dragged negative-prompt height, persisting it on release."""
+        self._neg_lines = lines
+        if committed:
+            settings_store.write_setting("neg_prompt_lines", lines)
+
     def res_multiple(self):
         """The latent multiple the sizes are rounded to, clamped like the Tk app."""
         try:
@@ -601,17 +705,27 @@ class GeneratorTab(QWidget):
         return max(1, multiple)
 
     def step_megapixels(self, step):
-        """Nudges the megapixel budget by one step and applies it to the size.
-
-        A preset aspect ratio recomputes W/H from that ratio. Custom keeps the ratio
-        the current size has, so the buttons move the image size in every mode.
-        """
+        """Nudges the megapixel budget by one step and applies it to the size."""
         try:
             current = float(self.state.megapixels)
         except (TypeError, ValueError):
             current = MP_MIN
         stepped = max(MP_MIN, min(MP_MAX, round(current + step, 2)))
         self.state.megapixels = f"{stepped:.1f}"
+        self.apply_megapixels()
+
+    def on_mp_slider(self, value):
+        """Dragging the megapixel slider writes the budget (slider is in tenths),
+        then applies it to the image size like the +/- buttons do."""
+        self.state.megapixels = f"{value / 10:.1f}"
+        self.apply_megapixels()
+
+    def apply_megapixels(self):
+        """Applies the current megapixel budget to the image size.
+
+        A preset aspect ratio recomputes W/H from that ratio. Custom keeps the ratio
+        the current size has, so the slider moves the image size in every mode.
+        """
         label = self.state.aspect_ratio
         if label == resolution.CUSTOM or not label:
             try:
@@ -630,10 +744,21 @@ class GeneratorTab(QWidget):
 
     def update_readout(self):
         """Shows the size and the megapixels it produces, so the readout follows
-        every size field as it changes."""
+        every size field as it changes, and keeps the megapixel slider in step with
+        the budget the other size fields write.
+        """
         mp = resolution.megapixels_of(self.state.width, self.state.height)
         self.readout.setText(f"{self.state.width}x{self.state.height}" if mp <= 0
                              else f"{self.state.width}x{self.state.height} = {mp:.2f} MP")
+        try:
+            value = int(round(float(self.state.megapixels) * 10))
+        except (TypeError, ValueError):
+            return
+        value = max(self.mp_slider.minimum(), min(self.mp_slider.maximum(), value))
+        if self.mp_slider.value() != value:
+            # Blocking so the slider does not fire the write it is mirroring.
+            with QSignalBlocker(self.mp_slider):
+                self.mp_slider.setValue(value)
 
     def on_resolution_change(self):
         """Recomputes width/height from the aspect ratio and megapixel budget.
@@ -670,6 +795,10 @@ class GeneratorTab(QWidget):
         except ValueError:
             pass
         self.form.sync()
+        # The derivation writes the partner field with signals blocked, so the preview
+        # has to be rebuilt here: on its own the binding fires before the derived value
+        # exists and the command shows the pre-derivation Frames/Seconds.
+        self.app.refresh_command()
 
     def on_video_frames_change(self):
         """Typing Frames writes Seconds (frames / fps)."""
@@ -685,6 +814,7 @@ class GeneratorTab(QWidget):
         except ValueError:
             pass
         self.form.sync()
+        self.app.refresh_command()
 
     def on_fps_change(self):
         """A new frame rate re-derives whichever of Seconds and Frames is filled in."""
@@ -692,6 +822,14 @@ class GeneratorTab(QWidget):
             self.on_video_seconds_change()
         elif self.state.video_frames.strip():
             self.on_video_frames_change()
+        else:
+            self.app.refresh_command()
+
+    def browse_lora_dir(self):
+        """Adds a row for a LoRA file picked from anywhere on disk."""
+        filename = native_file(self, "Select LoRA Model", LORA_FILTER)
+        if filename:
+            self.add_lora_row(self.state.relative_path(filename))
 
     def add_lora_row(self, path="", strength="1.0", enabled=True):
         row = self.state.add_lora_row(path, strength, enabled)
@@ -717,7 +855,7 @@ class GeneratorTab(QWidget):
         strength_edit.setText(str(row["strength"]))
         strength_edit.setFixedWidth(60)
         browse = HoverButton(">")
-        browse.setFixedWidth(ICON_WIDTH)
+        browse.setFixedWidth(PILL_WIDTH)
         browse.setToolTip("Pick a LoRA file for this row")
         remove = HoverButton("x")
         remove.setFixedWidth(ICON_WIDTH)
@@ -804,8 +942,24 @@ class GeneratorTab(QWidget):
         widget.setParent(None)
         self.app.refresh_command()
 
+    def set_init_img_text(self, text):
+        """Updates the Input Image box and its thumbnail when the inpaint tab picks the
+        same image. Signals are blocked, so the write does not loop back through state."""
+        for widget, attr, kind in self.form.bindings:
+            if attr == "init_img" and kind == "path":
+                inner = path_inner(widget)
+                if inner:
+                    with QSignalBlocker(inner):
+                        set_path_text(inner, text)
+        for attr, thumb in self.preview_thumbs:
+            if attr == "init_img":
+                thumb.set_path(text)
+
     def sync_from_state(self):
         self.form.sync()
+        # A profile or history load writes state directly, so the inpaint tab's Input
+        # Image box is refreshed here as well.
+        self.app.sync_init_img()
         # The path boxes are written with signals blocked, so the preview thumbnails
         # are refreshed from state here as well.
         for attr, thumb in self.preview_thumbs:
@@ -842,3 +996,6 @@ class GeneratorTab(QWidget):
         for widget in self.cli_widgets:
             if isinstance(widget, QWidget):
                 widget.setVisible(not server)
+        # Tk's version ends by rebuilding the preview, so the command shown matches
+        # the rows the binary can actually use.
+        self.app.refresh_command()

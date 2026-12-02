@@ -36,7 +36,11 @@ class ProcessRunner(QObject):
             self.process.terminate()
 
     def kill(self):
+        """Kills the process and marks the run as over right away: on quit there is
+        no point waiting for the finished signal, the window is closing."""
         self.process.kill()
+        self.is_running = False
+        self.start_time = None
 
     def elapsed(self):
         return time.time() - self.start_time if self.start_time else 0.0

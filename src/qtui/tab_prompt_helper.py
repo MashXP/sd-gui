@@ -1,5 +1,6 @@
 """Prompt helper: art styles and tag chips that append to the prompt."""
 
+from PySide6.QtCore import Qt, QSignalBlocker
 from PySide6.QtGui import QFont, QFontMetrics
 from PySide6.QtWidgets import (
     QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget,
@@ -16,6 +17,10 @@ from .widgets import Combo, HoverButton
 # the wrap is done with plain row layouts. 420 is what is left inside the card once
 # the scroll bar and the card and scroll-area margins are taken off the pane.
 CHIP_WIDTH = 420
+# The Art Styles card is capped and scrolls: 77 styles wrap into 28 rows, and the
+# full list pushes every tag category off the screen. 3 rows (28 px chips + 2 gaps of
+# ROW_SPACING) is what stays on screen, and the rest scrolls inside the card.
+ART_SCROLL_HEIGHT = 96
 # The chip's padding (12px each side) and border, on top of the measured text.
 CHIP_PADDING = 34
 ROW_SPACING = 6
@@ -65,18 +70,25 @@ TAG_CATEGORIES = {
 class ChipGrid(QWidget):
     """One card of chips that wrap into rows fitting the pane."""
 
-    def __init__(self, title, tags, on_click, is_art_style=False):
+    def __init__(self, title, tags, on_click, is_art_style=False, scroll_height=None):
         super().__init__()
         self.tags = tags
         self.on_click = on_click
         self.is_art_style = is_art_style
         self.buttons = {}
+        self.chip_scroll = None
         layout = QVBoxLayout(self)
         layout.setContentsMargins(8, 8, 8, 8)
         layout.setSpacing(6)
         title_label = QLabel(title)
         title_label.setStyleSheet(f"color: {ACCENT}; font-size: 12pt; font-weight: bold;")
         layout.addWidget(title_label)
+        # The chips live in their own widget so the card can cap them: the title
+        # stays put while a capped card scrolls its chips.
+        chips = QWidget()
+        chip_layout = QVBoxLayout(chips)
+        chip_layout.setContentsMargins(0, 0, 0, 0)
+        chip_layout.setSpacing(ROW_SPACING)
         # The chips render at 9pt, so the wrap is measured with that font.
         chip_font = QFont(self.font())
         chip_font.setPointSize(9)
@@ -93,7 +105,17 @@ class ChipGrid(QWidget):
                 line.addWidget(button)
                 self.buttons[tag] = button
             line.addStretch(1)
-            layout.addLayout(line)
+            chip_layout.addLayout(line)
+        if scroll_height:
+            # The rows are measured to fit the pane, so only the height overflows.
+            self.chip_scroll = QScrollArea()
+            self.chip_scroll.setWidgetResizable(True)
+            self.chip_scroll.setWidget(chips)
+            self.chip_scroll.setFixedHeight(scroll_height)
+            self.chip_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+            layout.addWidget(self.chip_scroll)
+        else:
+            layout.addWidget(chips)
 
     def set_selected(self, selected):
         """Highlights the chosen art style chip, clears the others."""
@@ -139,16 +161,31 @@ class PromptHelperTab(QWidget):
         body.addLayout(art_row)
 
         self.art_grid = ChipGrid("Art Styles", [name for name, _, _ in ART_STYLES],
-                                 self.apply_art_style, is_art_style=True)
+                                 self.apply_art_style, is_art_style=True,
+                                 scroll_height=ART_SCROLL_HEIGHT)
         body.addWidget(self.art_grid)
+        # Registered so a check can tell the capped card from the category cards.
+        self.tag_grids = []
         for cat_name, tags in TAG_CATEGORIES.items():
-            body.addWidget(ChipGrid(cat_name, tags, self.append_tag))
+            grid = ChipGrid(cat_name, tags, self.append_tag)
+            self.tag_grids.append(grid)
+            body.addWidget(grid)
         body.addStretch(1)
 
         scroll.setWidget(host)
         layout = QVBoxLayout(self)
         layout.addLayout(header)
         layout.addWidget(scroll)
+        self.art_grid.set_selected(self.state.art_style)
+        # The Generator form's Art Style combo writes the same field, so the helper's
+        # combo and chips re-highlight when the style is picked there, as Tk's trace
+        # on var_art_style does.
+        self.state.watch("art_style", self.sync_art_style)
+
+    def sync_art_style(self):
+        """Follows an art_style write from anywhere: combo text and chip highlight."""
+        with QSignalBlocker(self.combo_art_style):
+            self.combo_art_style.setCurrentText(self.state.art_style)
         self.art_grid.set_selected(self.state.art_style)
 
     def on_art_style(self, name):

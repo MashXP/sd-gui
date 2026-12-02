@@ -79,9 +79,13 @@ QCheckBox::indicator:unchecked {{ background: {BG_INPUT}; border: 1px solid {BOR
 QRadioButton::indicator:checked {{ background: {ACCENT}; border: 1px solid {ACCENT}; border-radius: 7px; }}
 QRadioButton::indicator:unchecked {{ background: {BG_INPUT}; border: 1px solid {BORDER}; border-radius: 7px; }}
 QScrollArea {{ background: {BG_MAIN}; border: none; }}
+QGraphicsView {{ background: {BG_MAIN}; border: 1px solid {BORDER}; border-radius: 4px; }}
 QScrollBar:vertical {{ background: {BG_MAIN}; width: 10px; }}
 QScrollBar::handle:vertical {{ background: {BORDER}; border-radius: 5px; }}
 QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
+QScrollBar:horizontal {{ background: {BG_MAIN}; height: 10px; }}
+QScrollBar::handle:horizontal {{ background: {BORDER}; border-radius: 5px; }}
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal {{ width: 0; }}
 QSlider::groove:horizontal {{
     background: {BG_INPUT};
     border: 1px solid {BORDER};
