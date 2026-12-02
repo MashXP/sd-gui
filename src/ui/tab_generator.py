@@ -114,6 +114,9 @@ class GeneratorTab:
         self.var_hires_upscalers_dir = app.var_hires_upscalers_dir
         self.var_hires_upscale_tile_size = app.var_hires_upscale_tile_size
         self.var_hires_sigmas = app.var_hires_sigmas
+        self.var_upscale_model = app.var_upscale_model
+        self.var_upscale_repeats = app.var_upscale_repeats
+        self.var_upscale_tile_size = app.var_upscale_tile_size
         
         self.var_slg_scale = app.var_slg_scale
         self.var_skip_layers = app.var_skip_layers
@@ -689,6 +692,38 @@ class GeneratorTab:
         entry_hsigmas.bind("<KeyRelease>", lambda e: self.update_cmd_preview())
         r_sub += 1
 
+        # Section: Upscale (the mode already exists in the dropdown; these are
+        # the flags that select and tune the ESRGAN pass).
+        c_upscale = CollapsibleFrame(scroll_frame, title="Upscale", bg_card=self.bg_card, accent_blue=self.accent_blue, text_primary=self.text_primary, expanded=False, on_toggle=self.update_scrollregion)
+        c_upscale.grid(row=row, column=0, columnspan=2, sticky='we', pady=(4, 2))
+        row += 1
+
+        f_upscale = c_upscale.content
+        f_upscale.columnconfigure(1, weight=1)
+        r_sub = 0
+
+        tk.Label(f_upscale, text="Upscale Model", bg=self.bg_card, fg=self.text_secondary).grid(row=r_sub, column=0, sticky='w', pady=4)
+        up_model_frame = tk.Frame(f_upscale, bg=self.bg_card)
+        up_model_frame.grid(row=r_sub, column=1, sticky='we', pady=4, padx=(8, 0))
+        entry_upmodel = styles.create_custom_entry(up_model_frame, textvariable=self.var_upscale_model)
+        entry_upmodel.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 5), ipady=3)
+        entry_upmodel.bind("<KeyRelease>", lambda e: self.update_cmd_preview())
+        btn_upmodel = ttk.Button(up_model_frame, text=">", width=2, command=self.browse_upscale_model)
+        btn_upmodel.pack(side=tk.LEFT)
+        r_sub += 1
+
+        tk.Label(f_upscale, text="Upscale Repeats", bg=self.bg_card, fg=self.text_secondary).grid(row=r_sub, column=0, sticky='w', pady=4)
+        entry_uprepeats = styles.create_custom_entry(f_upscale, textvariable=self.var_upscale_repeats, width=7)
+        entry_uprepeats.grid(row=r_sub, column=1, sticky='w', pady=4, padx=(8, 0), ipady=3)
+        entry_uprepeats.bind("<KeyRelease>", lambda e: self.update_cmd_preview())
+        r_sub += 1
+
+        tk.Label(f_upscale, text="Upscale Tile Size", bg=self.bg_card, fg=self.text_secondary).grid(row=r_sub, column=0, sticky='w', pady=4)
+        entry_uptile = styles.create_custom_entry(f_upscale, textvariable=self.var_upscale_tile_size, width=10)
+        entry_uptile.grid(row=r_sub, column=1, sticky='w', pady=4, padx=(8, 0), ipady=3)
+        entry_uptile.bind("<KeyRelease>", lambda e: self.update_cmd_preview())
+        r_sub += 1
+
         # 5. Section: VAE & Performance Flags
         c_vae = CollapsibleFrame(scroll_frame, title="VAE & Performance Flags", bg_card=self.bg_card, accent_blue=self.accent_blue, text_primary=self.text_primary, expanded=False, on_toggle=self.update_scrollregion)
         c_vae.grid(row=row, column=0, columnspan=2, sticky='we', pady=(4, 2))
@@ -1067,6 +1102,19 @@ class GeneratorTab:
             if filename.startswith(self.app.WORKSPACE_DIR):
                 filename = os.path.relpath(filename, self.app.WORKSPACE_DIR)
             self.var_vae.set(filename)
+            self.update_cmd_preview()
+
+    def browse_upscale_model(self):
+        filename = file_picker.pick_file(
+            title="Select ESRGAN Upscale Model",
+            filetypes=[("ESRGAN Models", "*.pth *.safetensors *.gguf *.ckpt"), ("All Files", "*.*")]
+        )
+        if filename:
+            if filename.startswith(self.app.WORKSPACE_DIR):
+                filename = os.path.relpath(filename, self.app.WORKSPACE_DIR)
+            self.var_upscale_model.set(filename)
+            self.update_cmd_preview()
+
     def browse_hires_upscalers_dir(self):
         directory = file_picker.pick_directory(title="Select Hires Upscalers Directory")
         if directory:

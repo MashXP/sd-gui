@@ -138,6 +138,10 @@ class DesktopManager:
         self.var_hires_upscale_tile_size = tk.StringVar(value="")
         self.var_hires_sigmas = tk.StringVar(value="")
 
+        # Upscale mode variables
+        self.var_upscale_model = tk.StringVar(value="")
+        self.var_upscale_repeats = tk.StringVar(value="")
+        self.var_upscale_tile_size = tk.StringVar(value="")
         
         # Advanced SLG & Tiling & LoRA variables
         self.var_slg_scale = tk.StringVar(value="")
@@ -463,6 +467,18 @@ class DesktopManager:
                 if value:
                     cmd += [flag, value]
 
+        # Upscale mode only: the flags are accepted everywhere but select the
+        # ESRGAN pass only when the run mode is upscale.
+        if mode == "upscale":
+            for flag, var in [
+                ("--upscale-model", self.var_upscale_model),
+                ("--upscale-repeats", self.var_upscale_repeats),
+                ("--upscale-tile-size", self.var_upscale_tile_size),
+            ]:
+                value = var.get().strip()
+                if value:
+                    cmd += [flag, value]
+            
             
         slg = self.var_slg_scale.get().strip()
         if slg:
@@ -612,6 +628,9 @@ class DesktopManager:
         if "HIRES_UPSCALERS_DIR" in config: self.var_hires_upscalers_dir.set(config["HIRES_UPSCALERS_DIR"])
         if "HIRES_UPSCALE_TILE_SIZE" in config: self.var_hires_upscale_tile_size.set(config["HIRES_UPSCALE_TILE_SIZE"])
         if "HIRES_SIGMAS" in config: self.var_hires_sigmas.set(config["HIRES_SIGMAS"])
+        if "UPSCALE_MODEL" in config: self.var_upscale_model.set(config["UPSCALE_MODEL"])
+        if "UPSCALE_REPEATS" in config: self.var_upscale_repeats.set(config["UPSCALE_REPEATS"])
+        if "UPSCALE_TILE_SIZE" in config: self.var_upscale_tile_size.set(config["UPSCALE_TILE_SIZE"])
         
         if "SLG_SCALE" in config: self.var_slg_scale.set(config["SLG_SCALE"])
         if "SKIP_LAYERS" in config: self.var_skip_layers.set(config["SKIP_LAYERS"])
@@ -714,6 +733,9 @@ class DesktopManager:
             "HIRES_UPSCALERS_DIR": self.var_hires_upscalers_dir.get().strip(),
             "HIRES_UPSCALE_TILE_SIZE": self.var_hires_upscale_tile_size.get().strip(),
             "HIRES_SIGMAS": self.var_hires_sigmas.get().strip(),
+            "UPSCALE_MODEL": self.var_upscale_model.get().strip(),
+            "UPSCALE_REPEATS": self.var_upscale_repeats.get().strip(),
+            "UPSCALE_TILE_SIZE": self.var_upscale_tile_size.get().strip(),
             "SLG_SCALE": self.var_slg_scale.get().strip(),
             "SKIP_LAYERS": self.var_skip_layers.get().strip(),
             "VAE_TILE_SIZE": self.var_vae_tile_size.get().strip(),
