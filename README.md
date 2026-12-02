@@ -27,6 +27,7 @@ A standalone Qt (PySide6) desktop interface to manage, configure, and execute `s
 - **Gallery**: Thumbnail grid of all generated outputs with file opening support
 - **Profile system**: Save and load `.env` configuration presets
 - **Live command preview**: See the full CLI command before running
+- **GUI Scale**: a 0.5x / 1x / 2x / 3x combo in the Output tab, saved in `settings.json` and applied at the next launch
 - **Clipboard**: Qt's clipboard on every platform, with no display-server branch
 - **Desktop integration**: `.desktop` file for Linux launcher support
 
@@ -52,7 +53,7 @@ A standalone Qt (PySide6) desktop interface to manage, configure, and execute `s
     - `tab_prompt_helper.py` — Prompt tag chip selector
     - `tab_inpaint.py` — Inpaint mask canvas, compare view, and controls
     - `widgets.py` — Reusable UI components (collapsible section, Form, ResizableText, pill buttons, combo box)
-    - `theme.py` — Theme, colours, and the app stylesheet
+    - `theme.py` — Theme, colours, the app stylesheet, and every layout constant the app draws with
     - `command.py` — Command builder for `sd-cli`/`sd-server` flags
     - `runner.py` — `QProcess` management for `sd-cli`/`sd-server`
     - `profiles.py` — Profile (`.env`) loading, saving, renaming, and deleting
@@ -63,6 +64,7 @@ A standalone Qt (PySide6) desktop interface to manage, configure, and execute `s
   - `resolution.py` — Aspect ratio and size helpers
   - `settings_store.py` — `settings.json` read and write
   - `cli_capabilities.py` — Capability scan of the `sd-cli` binary
+- `docs/` — `qtui.md` (how the app is built) and `tests.md` (how the headless suite checks it); the code carries a one-line crumb naming the section it is about
 - `profiles/` — Environment configuration files (`*.env`) storing preset options
 - `models/` — Folder containing model weights (`.safetensors`, `.gguf`, `.ckpt`)
 - `output/` — Folder where generated images and videos are saved

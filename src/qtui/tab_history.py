@@ -1,9 +1,4 @@
-"""Execution history: the paginated table over the SQLite history database.
-
-Row selection is the table's own selection model, so drag multi-select,
-Shift+Click range and Ctrl+Click toggle are Qt's built-in behaviour; the
-Tk checkbox column and its hand-rolled drag logic are not needed.
-"""
+"""Execution history: the paginated table over the SQLite history database."""
 
 import shlex
 
@@ -14,16 +9,18 @@ from PySide6.QtWidgets import (
     QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
-from .theme import ACCENT, BG_CARD, BG_INPUT, BORDER, GREEN, TEXT_SECONDARY
+from .theme import (
+    ACCENT, BG_CARD, BG_INPUT, BORDER, GREEN, HELP_BUTTON_WIDTH, TEXT_SECONDARY,
+    TITLE_FONT_SIZE,
+)
 from .widgets import HoverButton
 
-PER_PAGE = 20
+PER_PAGE = 20  # rows per page in the history table
 COLUMNS = ("ID", "Timestamp", "Mode", "Prompt", "Size", "Seed",
            "Steps", "CFG", "Time", "Sampler", "Output File")
 WIDTHS = (40, 140, 70, 320, 70, 100, 50, 50, 60, 90, 180)
 # The columns Ctrl+C copies: Prompt and Seed, the same two Tk's binding gates on.
 COPY_COLUMNS = (COLUMNS.index("Prompt"), COLUMNS.index("Seed"))
-
 
 class HistoryTab(QWidget):
     def __init__(self, app):
@@ -39,10 +36,10 @@ class HistoryTab(QWidget):
     def build_ui(self):
         header = QHBoxLayout()
         title = QLabel("Execution History Log")
-        title.setStyleSheet("font-size: 13pt; font-weight: bold;")
+        title.setStyleSheet(f"font-size: {TITLE_FONT_SIZE}pt; font-weight: bold;")
         header.addWidget(title)
         help_button = HoverButton("?")
-        help_button.setFixedWidth(30)
+        help_button.setFixedWidth(HELP_BUTTON_WIDTH)
         help_button.clicked.connect(self.show_help)
         header.addWidget(help_button)
         header.addStretch(1)
@@ -79,10 +76,7 @@ class HistoryTab(QWidget):
         self.lbl_count = QLabel("")
         nav.addWidget(self.lbl_count)
 
-        # Ctrl+C copies the Prompt or Seed cell, the same gating as Tk's binding on
-        # the history tree, and Delete / Backspace delete the selected rows. The
-        # context is scoped to the table, so these keys in a text box never reach
-        # the history tab.
+        # Full prose: docs/qtui.md#tab_history
         self.copy_shortcut = QShortcut(QKeySequence("Ctrl+C"), self.table, self.copy_selection)
         self.copy_shortcut.setContext(Qt.WidgetWithChildrenShortcut)
         self.delete_shortcut = QShortcut(QKeySequence("Delete"), self.table, self.delete_selected)
@@ -160,8 +154,7 @@ class HistoryTab(QWidget):
         self.app.show_toast(f"Deleted {len(ids)} entr{'y' if len(ids) == 1 else 'ies'}")
 
     def copy_selection(self):
-        """Ctrl+C copies the selected Prompt or Seed cell, the same gating as Tk:
-        those are the cells worth copying, and the toast names which one was copied."""
+        """Ctrl+C copies the selected Prompt or Seed cell, the same gating as Tk: those are the cells worth copying, and the toast names which one was copied."""
         item = self.table.currentItem()
         if not item or item.column() not in COPY_COLUMNS:
             return

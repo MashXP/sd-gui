@@ -45,12 +45,10 @@ REFS = {
     "audio": "REF_AUDIO", "video_audio": "REF_VIDEO_AUDIO",
 }
 
-
 def profile_names():
     if not os.path.isdir(PROFILES_DIR):
         return []
     return sorted(f[:-4] for f in os.listdir(PROFILES_DIR) if f.endswith(".env"))
-
 
 def load(state, name):
     config = profile_manager.parse_env_file(os.path.join(PROFILES_DIR, f"{name}.env"))
@@ -82,8 +80,7 @@ def load(state, name):
         state.add_lora_row(config["LORA_MODEL_DIR"].strip(), state.lora_strength, state.lora_enabled)
     for kind, key in REFS.items():
         state.ref_rows[kind] = [p.strip() for p in config.get(key, "").split(",") if p.strip()]
-    # A profile saved without VIDEO_SECONDS still gets a Seconds value: it is derived
-    # from Frames / FPS, as the Tk app does, so the box is not left blank.
+    # Full prose: docs/qtui.md#profiles
     if "VIDEO_SECONDS" not in config:
         try:
             frames = float(state.video_frames.strip())
@@ -94,7 +91,6 @@ def load(state, name):
             pass
     state.profile_name = name
     return config
-
 
 def save(state, name):
     if not name.strip():

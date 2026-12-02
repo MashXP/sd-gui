@@ -1,8 +1,4 @@
-"""CLI command construction, shared by the live preview and the runner.
-
-Port of DesktopManager.build_command_list to plain state, so it can be tested
-without any Qt widgets.
-"""
+"""CLI command construction, shared by the live preview and the runner."""
 
 import os
 import shlex
@@ -10,17 +6,14 @@ import shlex
 from art_styles import apply_art_style_to_prompt
 from .state import CLI_PATH, SERVER_PATH, WORKSPACE_DIR
 
-
 def parse_float(value, default):
     try:
         return float(str(value).strip())
     except (TypeError, ValueError):
         return default
 
-
 def format_weight(weight):
     return f"{weight:g}"
-
 
 def build_command(state):
     cmd = [SERVER_PATH if state.binary == "sd-server" else CLI_PATH]

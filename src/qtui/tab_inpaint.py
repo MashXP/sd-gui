@@ -1,11 +1,4 @@
-"""The Inpaint tab: brush a mask on the img2img input image.
-
-Prompt, model, steps and output settings stay in the Generator tab. This tab
-owns only the mask image: it paints at the input image's full resolution,
-keeps `state.mask` pointing at the PNG, and leaves the command builder to emit
-`--mask`. Colour and opacity are display-only overlay aesthetics; the saved
-mask stays a binary 0/255 PNG.
-"""
+"""The Inpaint tab: brush a mask on the img2img input image."""
 
 import os
 
@@ -17,14 +10,14 @@ from PySide6.QtWidgets import (
 )
 
 from .state import WORKSPACE_DIR
-from .theme import ACCENT, BG_CARD, BG_INPUT, BORDER, TEXT_PRIMARY, TEXT_SECONDARY
-from .widgets import IMAGE_FILTER, LABEL_WIDTH, Form, HoverButton, path_inner, set_path_text
+from .theme import (
+    ACCENT, BG_INPUT, BORDER, CANVAS_MAX, LABEL_WIDTH, MASK_NAME_WIDTH, ROW_SPACING,
+    SLIDER_WIDTH, SMALL_BOX_WIDTH, SWATCH_HEIGHT, SWATCH_WIDTH, TEXT_PRIMARY,
+    TEXT_SECONDARY,
+)
+from .widgets import IMAGE_FILTER, Form, HoverButton, path_inner, set_path_text
 
 MASK_FILENAME = "inpaint_mask.png"
-# The fixed display frame. The image is zoomed and panned inside it, and the mask
-# itself is always kept at the image's full resolution.
-CANVAS_MAX = 480
-
 
 class Swatch(QLabel):
     """The clickable colour chip in front of the Color button, as Tk's swatch is."""
@@ -33,7 +26,7 @@ class Swatch(QLabel):
 
     def __init__(self, color, parent=None):
         super().__init__("", parent)
-        self.setFixedSize(28, 24)
+        self.setFixedSize(SWATCH_WIDTH, SWATCH_HEIGHT)
         self.setCursor(Qt.PointingHandCursor)
         self.setToolTip("Mask overlay colour")
         self.set_color(color)
@@ -48,18 +41,8 @@ class Swatch(QLabel):
             self.clicked.emit()
         super().mousePressEvent(event)
 
-
-
 class MaskCanvas(QGraphicsView):
-    """Qt's graphics view: the input image and the mask overlay are scene items, so
-    zoom, pan and fit come from the framework. The wheel zooms under the cursor,
-    Shift + wheel pans horizontally, Ctrl + wheel pans vertically, and reset_zoom
-    fits the image back in the frame. Strokes are painted into the full-resolution
-    mask, so the saved PNG is always the image's own size.
-
-    Colour and opacity are display-only: the tint overlay is painted with the same
-    stroke geometry, and the mask stays a binary 0/255 image.
-    """
+    """Qt's graphics view: the input image and the mask overlay are scene items, so zoom, pan and fit come from the framework. The wheel zooms under the cursor, Shift + wheel pans horizontally, Ctrl + wheel pans vertically, and reset_zoom fits the image back in the frame. Strokes are painted into the full-resolution mask, so the saved PNG is always the image's own size."""
 
     changed = Signal()
     ZOOM_STEP = 1.25
@@ -83,8 +66,7 @@ class MaskCanvas(QGraphicsView):
         self.tool = "brush"
         self.last = None
         self.zoom = 1.0
-        # A fixed frame: the image is scaled inside it, so a small image is zoomed
-        # up to be readable and a large one is scaled down to fit.
+        # Full prose: docs/qtui.md#tab_inpaint
         self.setFixedSize(CANVAS_MAX, CANVAS_MAX)
         self.setBackgroundBrush(QColor("#111827"))
         self.setRenderHint(QPainter.Antialiasing, False)
@@ -93,8 +75,7 @@ class MaskCanvas(QGraphicsView):
         self.setDragMode(QGraphicsView.NoDrag)
 
     def load(self, path):
-        """Loads a full-resolution image, starts a blank mask of the same size, and
-        fits the image into the frame."""
+        """Loads a full-resolution image, starts a blank mask of the same size, and fits the image into the frame."""
         source = QImage(path)
         self.scene.clear()
         self.base_item = self.mask_item = None
@@ -108,15 +89,10 @@ class MaskCanvas(QGraphicsView):
         self.base = source
         self.mask = QImage(source.width(), source.height(), QImage.Format_Grayscale8)
         self.mask.fill(QColor(0, 0, 0))
-        # Two layers: the mask is the binary record that gets saved, the cover is the
-        # same geometry as an alpha map, and the tint is the cover at the current
-        # colour and opacity.
         self.cover = QPixmap(source.width(), source.height())
         self.cover.fill(Qt.transparent)
         self.tint = QPixmap(source.width(), source.height())
         self.tint.fill(Qt.transparent)
-        # The view's scene rect is the image, not the frame: this is what makes the
-        # fit, the centering and the pan range follow the loaded image.
         self.setSceneRect(0, 0, source.width(), source.height())
         self.base_item = self.scene.addPixmap(QPixmap.fromImage(source))
         self.mask_item = self.scene.addPixmap(self.tint)
@@ -139,8 +115,7 @@ class MaskCanvas(QGraphicsView):
         self.update()
 
     def zoom_by(self, factor):
-        """Zooms by one wheel notch, clamped to the usable range. The transformation
-        anchor keeps the point under the cursor in place."""
+        """Zooms by one wheel notch, clamped to the usable range. The transformation anchor keeps the point under the cursor in place."""
         target = max(self.MIN_ZOOM, min(self.MAX_ZOOM, self.zoom * factor))
         if target == self.zoom:
             return
@@ -149,8 +124,7 @@ class MaskCanvas(QGraphicsView):
         self.update()
 
     def pan_by(self, dx, dy):
-        """Moves the view through its scrollbars. While the whole image fits the
-        frame there is nothing to pan, so the keys do nothing."""
+        """Moves the view through its scrollbars. While the whole image fits the frame there is nothing to pan, so the keys do nothing."""
         bar = self.horizontalScrollBar()
         if bar.maximum() > bar.minimum():
             bar.setValue(bar.value() + dx)
@@ -171,10 +145,7 @@ class MaskCanvas(QGraphicsView):
         event.accept()
 
     def stroke(self, start, end, erase):
-        """One stroke: white on the mask for the brush, black for the eraser, and the
-        same geometry on the cover. Overlapping strokes cannot darken the paint:
-        repainting the same pixels is idempotent on both layers, because the tint is
-        built from the coverage, not from the strokes."""
+        """One stroke: white on the mask for the brush, black for the eraser, and the same geometry on the cover. Overlapping strokes cannot darken the paint: repainting the same pixels is idempotent on both layers, because the tint is built from the coverage, not from the strokes."""
         if self.mask.isNull():
             return
         painter = QPainter(self.mask)
@@ -189,9 +160,7 @@ class MaskCanvas(QGraphicsView):
         self.refresh_overlay()
 
     def _draw(self, painter, start, end, color, brush, mode):
-        """Draws one stroke on a painter: a round-capped line for a drag, and a
-        filled disc for a single click. Qt paints nothing for a zero-length line,
-        so a click has to be drawn as a disc."""
+        """Draws one stroke on a painter: a round-capped line for a drag, and a filled disc for a single click. Qt paints nothing for a zero-length line, so a click has to be drawn as a disc."""
         painter.setCompositionMode(mode)
         if start == end:
             painter.setPen(Qt.NoPen)
@@ -203,10 +172,7 @@ class MaskCanvas(QGraphicsView):
             painter.drawLine(start, end)
 
     def refresh_overlay(self):
-        """The tint is one flat layer: the current colour at the current opacity, cut
-        to the cover. Applying the opacity to the whole coverage at once is what keeps
-        a stroke from stacking alpha where its segments overlap. The mask is untouched,
-        so the saved PNG does not change."""
+        """The tint is one flat layer: the current colour at the current opacity, cut to the cover. Applying the opacity to the whole coverage at once is what keeps a stroke from stacking alpha where its segments overlap. The mask is untouched, so the saved PNG does not change."""
         if self.cover.isNull():
             return
         color = QColor(self.color)
@@ -244,8 +210,7 @@ class MaskCanvas(QGraphicsView):
         self.changed.emit()
 
     def _clamped(self, point):
-        """Scene coordinates are image pixels, so no display scale is involved: the
-        view's transform is the scale, and mapToScene undoes it."""
+        """Scene coordinates are image pixels, so no display scale is involved: the view's transform is the scale, and mapToScene undoes it."""
         x = max(0, min(self.base.width() - 1, int(point.x())))
         y = max(0, min(self.base.height() - 1, int(point.y())))
         return QPoint(x, y)
@@ -260,12 +225,8 @@ class MaskCanvas(QGraphicsView):
     def save(self, path):
         return not self.mask.isNull() and self.mask.save(path)
 
-
 class CompareView(QWidget):
-    """Old on the left, new on the right, with a divider you drag: the same reveal as
-    ComfyUI's Compare node. Slide the divider left to see more of the new image, right
-    to see more of the old one. Both images are drawn in one frame, so they line up.
-    """
+    """Old on the left, new on the right, with a divider you drag: the same reveal as ComfyUI's Compare node. Slide the divider left to see more of the new image, right to see more of the old one. Both images are drawn in one frame, so they line up."""
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -323,7 +284,6 @@ class CompareView(QWidget):
         self.dragging = False
         super().mouseReleaseEvent(event)
 
-
 class InpaintTab(QWidget):
     def __init__(self, app):
         super().__init__()
@@ -359,17 +319,13 @@ class InpaintTab(QWidget):
         hint.setStyleSheet(f"color: {TEXT_SECONDARY};")
         header.addWidget(hint)
         header.addStretch(1)
-
-        # The mask is painted on the Generator tab's Input Image, so the picker is
-        # here as well: both boxes write the same state field, and the main window
-        # syncs them, so a pick in either tab fills the other.
         self.input_widget = self.form.path("init_img", "Select Input Image for Inpaint",
                                            IMAGE_FILTER, parent=self)
         input_label = QLabel("Input Image (-i)")
         input_label.setFixedWidth(LABEL_WIDTH)
         input_row = QHBoxLayout()
         input_row.setContentsMargins(0, 0, 0, 0)
-        input_row.setSpacing(6)
+        input_row.setSpacing(ROW_SPACING)
         input_row.addWidget(input_label)
         input_row.addWidget(self.input_widget, 1)
 
@@ -381,48 +337,34 @@ class InpaintTab(QWidget):
         self.eraser_button = QRadioButton("Eraser")
         self.brush_button.clicked.connect(lambda: self.on_tool("brush"))
         self.eraser_button.clicked.connect(lambda: self.on_tool("eraser"))
-        # The size is a text box (Tk's entry), not a spinbox: the theme styles a line
-        # edit, and a spinbox's native arrows do not match the rest of the form.
         self.size_box = QLineEdit(self.state.brush_size)
-        self.size_box.setFixedWidth(60)
+        self.size_box.setFixedWidth(SMALL_BOX_WIDTH)
         self.size_box.setAlignment(Qt.AlignCenter)
         self.size_box.textChanged.connect(self.on_size_text)
-        # Brush size is a slider next to the box, like Opacity: the box is the exact
-        # number, the slider is the drag, and both write the same value.
         self.size_slider = QSlider(Qt.Horizontal)
         self.size_slider.setRange(1, 200)
         self.size_slider.setValue(self.canvas.brush)
-        self.size_slider.setFixedWidth(120)
+        self.size_slider.setFixedWidth(SLIDER_WIDTH)
         self.size_slider.setToolTip("Brush size")
         self.size_slider.valueChanged.connect(self.on_size_slider)
         clear_button = HoverButton("Clear")
         clear_button.clicked.connect(self.canvas.clear)
-        # The canvas is zoomed and panned with the wheel, so the frame needs a way
-        # back: Reset Zoom fits the whole image in the frame again.
         zoom_button = HoverButton("Reset Zoom")
         zoom_button.setToolTip("Fit the image in the frame")
         zoom_button.clicked.connect(self.canvas.reset_zoom)
-        # The mask file name is editable: the auto-save on every stroke, the Save Mask
-        # button and --mask all use the name in this box, so a mask you like can be
-        # kept under its own name and picked again later.
         self.name_box = QLineEdit(MASK_FILENAME)
-        self.name_box.setFixedWidth(140)
+        self.name_box.setFixedWidth(MASK_NAME_WIDTH)
         self.name_box.setToolTip("Mask file name, in the workspace")
         self.name_box.textChanged.connect(self.on_name)
         save_button = HoverButton("Save Mask")
         save_button.setToolTip("Write the painted mask to the name in the box")
         save_button.clicked.connect(self.save_mask_named)
-        # Compare mode: the input image on the left, the latest output on the right, and
-        # a divider you drag to reveal one against the other, as ComfyUI's Compare node.
         self.compare = CompareView()
         self.compare.setVisible(False)
         self.compare_button = HoverButton("Compare")
         self.compare_button.setCheckable(True)
         self.compare_button.setToolTip("Input image against the latest output; drag the divider")
         self.compare_button.toggled.connect(self.on_compare)
-
-        # The row is kept short enough for the pane: the buttons keep their text width
-        # when the row fits, and a longer row squeezes them until the labels clip.
         tools = QHBoxLayout()
         tools.addWidget(self.use_mask)
         tools.addWidget(self.brush_button)
@@ -433,9 +375,6 @@ class InpaintTab(QWidget):
         tools.addWidget(clear_button)
         tools.addWidget(zoom_button)
         tools.addStretch(1)
-
-        # The mask file group goes on its own row: the name box, Save Mask and Compare
-        # together need more width than the tool row has left.
         mask_row = QHBoxLayout()
         mask_row.addWidget(QLabel("Mask"))
         mask_row.addWidget(self.name_box)
@@ -452,7 +391,7 @@ class InpaintTab(QWidget):
         self.opacity_box = QSlider(Qt.Horizontal)
         self.opacity_box.setRange(0, 100)
         self.opacity_box.setValue(self.canvas.opacity)
-        self.opacity_box.setFixedWidth(120)
+        self.opacity_box.setFixedWidth(SLIDER_WIDTH)
         self.opacity_box.valueChanged.connect(self.on_opacity)
         self.opacity_label = QLabel(str(self.canvas.opacity))
         self.opacity_box.valueChanged.connect(
@@ -486,16 +425,14 @@ class InpaintTab(QWidget):
     # ---------- image and mask state ----------
 
     def set_input_text(self, text):
-        """Writes the inpaint Input Image box from state, without firing its signal,
-        so the Generator tab's box can be synced from the same write."""
+        """Writes the inpaint Input Image box from state, without firing its signal, so the Generator tab's box can be synced from the same write."""
         inner = path_inner(self.input_widget)
         if inner:
             with QSignalBlocker(inner):
                 set_path_text(inner, text)
 
     def load_image(self):
-        """Loads the current Input Image. An unchanged path does not wipe a
-        mask that is already drawn."""
+        """Loads the current Input Image. An unchanged path does not wipe a mask that is already drawn."""
         path = self.state.init_img.strip()
         full = path if os.path.isabs(path) else os.path.join(WORKSPACE_DIR, path) if path else None
         if full is not None and full == self.source_path:
@@ -514,8 +451,7 @@ class InpaintTab(QWidget):
             self.app.refresh_command()
 
     def save_mask(self):
-        """Writes the mask PNG and points state.mask at it, so the checkbox
-        always has a valid --mask path behind it."""
+        """Writes the mask PNG and points state.mask at it, so the checkbox always has a valid --mask path behind it."""
         if self.canvas.mask.isNull():
             return
         self.canvas.save(self.mask_path)
@@ -524,9 +460,7 @@ class InpaintTab(QWidget):
         self.app.refresh_command()
 
     def save_mask_named(self):
-        """Save Mask writes the painted mask under the name in the box and says where it
-        went. The box is the whole definition of the path, so this is the same write the
-        auto-save does on every stroke."""
+        """Save Mask writes the painted mask under the name in the box and says where it went. The box is the whole definition of the path, so this is the same write the auto-save does on every stroke."""
         self.save_mask()
         if not self.canvas.mask.isNull():
             self.status.setText(f"Saved {self.mask_name} "
@@ -539,8 +473,7 @@ class InpaintTab(QWidget):
             self.app.refresh_command()
 
     def on_compare(self, on):
-        """Compare mode swaps the canvas for the divider view: the image you painted on
-        the left, the latest output on the right."""
+        """Compare mode swaps the canvas for the divider view: the image you painted on the left, the latest output on the right."""
         self.canvas.setVisible(not on)
         self.compare.setVisible(on)
         if not on:

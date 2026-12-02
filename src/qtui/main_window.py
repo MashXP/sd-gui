@@ -1,10 +1,4 @@
-"""The main window: profile sidebar, parameter form, command preview, terminal,
-gallery, history, prompt helper and inpaint canvas.
-
-Process control is signal-driven: QProcess delivers output lines and the
-finished run straight to this window, so no polling loop is needed. File
-picking is QFileDialog, which is native on Windows, macOS and Linux.
-"""
+"""The main window: profile sidebar, parameter form, command preview, terminal, gallery, history, prompt helper and inpaint canvas."""
 
 import glob
 import os
@@ -34,15 +28,15 @@ from .tab_inpaint import InpaintTab
 from .tab_prompt_helper import PromptHelperTab
 from .tab_generator import GeneratorTab
 from .theme import (
-    ACCENT, COMMAND_STYLE, GREEN, PREVIEW_STYLE, RED, TERMINAL_STYLE, TEXT_PRIMARY,
-    TEXT_SECONDARY, TOAST_STYLE,
+    COMMAND_HEIGHT, ICON_WIDTH, NOTEBOOK_MIN_WIDTH, OUTPUT_PREVIEW_MAX, PANE_WIDTH,
+    PANEL_MARGIN, SPLIT_HANDLE, WINDOW_HEIGHT, WINDOW_WIDTH, ACCENT, COMMAND_STYLE,
+    GREEN, PREVIEW_STYLE, RED, SCALE_CHOICES, TERMINAL_STYLE, TEXT_PRIMARY,
+    TEXT_SECONDARY, TOAST_STYLE, saved_scale, scale_label,
 )
-from .widgets import AnimatedTabBar, HoverButton
+from .widgets import AnimatedTabBar, Combo, HoverButton
 
 SEED_PATTERNS = (r"seed[:\s]*(\d+)", r"using seed[:\s]*(\d+)", r"seed\s*=\s*(\d+)")
-PREVIEW_MAX = 520
 MAX_LOG_LINES = 500
-
 
 class OutputPanel(QWidget):
     """The Output tab: the latest generated file, with open-file and open-folder."""
@@ -66,8 +60,7 @@ class OutputPanel(QWidget):
         loc = QHBoxLayout()
         loc.addWidget(QLabel("Location:"))
         self.label_path = QLabel("No output file generated in this session yet.")
-        # The path is a link: accent colour, hand cursor, and a click opens the file,
-        # as the Tk label does.
+        # Full prose: docs/qtui.md#main_window
         self.label_path.setStyleSheet(f"color: {ACCENT};")
         self.label_path.setCursor(Qt.PointingHandCursor)
         self.label_path.mousePressEvent = lambda event: self.open_file()
@@ -79,16 +72,12 @@ class OutputPanel(QWidget):
         self.preview.setAlignment(Qt.AlignCenter)
         self.preview.setStyleSheet(PREVIEW_STYLE)
         self.preview.mousePressEvent = lambda event: self.open_file()
-
-        # The live command and the run controls live on this tab: the command you
-        # are about to run, the Start/Stop pair, Copy Command, the timer, and the
-        # result preview are one panel, with the preview taking the rest of the tab.
         command_label = QLabel("Generated Command")
         command_label.setStyleSheet(f"color: {TEXT_SECONDARY};")
         self.command = QPlainTextEdit()
         self.command.setReadOnly(True)
         self.command.setStyleSheet(COMMAND_STYLE)
-        self.command.setFixedHeight(110)
+        self.command.setFixedHeight(COMMAND_HEIGHT)
 
         actions = QHBoxLayout()
         actions.setContentsMargins(0, 0, 0, 0)
@@ -104,6 +93,19 @@ class OutputPanel(QWidget):
         actions.addWidget(self.btn_stop)
         self.copy_button = HoverButton("Copy Command")
         self.copy_button.clicked.connect(self.app.copy_command)
+        scale_row = QHBoxLayout()
+        scale_row.setContentsMargins(0, 0, 0, 0)
+        scale_row.addWidget(QLabel("GUI Scale:"))
+        self.scale_combo = Combo()
+        for factor, label in SCALE_CHOICES:
+            self.scale_combo.addItem(label, factor)
+        index = self.scale_combo.findText(scale_label(saved_scale()))
+        if index >= 0:
+            self.scale_combo.setCurrentIndex(index)
+        self.scale_combo.setToolTip("The size applies at the next launch")
+        self.scale_combo.currentIndexChanged.connect(self.save_scale)
+        scale_row.addWidget(self.scale_combo)
+        scale_row.addStretch(1)
 
         layout = QVBoxLayout(self)
         layout.addLayout(header)
@@ -112,12 +114,16 @@ class OutputPanel(QWidget):
         layout.addWidget(self.command)
         layout.addLayout(actions)
         layout.addWidget(self.copy_button)
+        layout.addLayout(scale_row)
         layout.addWidget(self.app.status_label)
         layout.addWidget(self.preview, 1)
 
+    def save_scale(self):
+        """Saves the picked GUI Scale in settings.json."""
+        settings_store.write_setting("ui_scale", self.scale_combo.currentData())
+
     def newest_output(self):
-        """The most recently modified file in the output folder, the same fallback
-        the Tk preview uses when the configured output name is not on disk."""
+        """The most recently modified file in the output folder, the same fallback the Tk preview uses when the configured output name is not on disk."""
         if not os.path.isdir(OUTPUT_DIR):
             return None
         files = []
@@ -128,9 +134,7 @@ class OutputPanel(QWidget):
         return max(files, key=os.path.getmtime)
 
     def set_output(self, path):
-        """Shows the finished file, scaled to the panel. When the path the box
-        describes is not on disk, the newest output file is previewed instead, so a
-        server or batch run whose name differs from the box still shows a picture."""
+        """Shows the finished file, scaled to the panel. When the path the box describes is not on disk, the newest output file is previewed instead, so a server or batch run whose name differs from the box still shows a picture."""
         full = path if os.path.isabs(path) else os.path.join(WORKSPACE_DIR, path)
         if not os.path.isfile(full):
             full = self.newest_output()
@@ -148,7 +152,7 @@ class OutputPanel(QWidget):
             self.preview.setPixmap(QPixmap())
             return
         self.preview.setText("")
-        self.preview.setPixmap(pix.scaled(PREVIEW_MAX, PREVIEW_MAX,
+        self.preview.setPixmap(pix.scaled(OUTPUT_PREVIEW_MAX, OUTPUT_PREVIEW_MAX,
                                           Qt.KeepAspectRatio, Qt.SmoothTransformation))
 
     def open_file(self):
@@ -160,7 +164,6 @@ class OutputPanel(QWidget):
     def open_folder(self):
         os.makedirs(OUTPUT_DIR, exist_ok=True)
         open_external(OUTPUT_DIR)
-
 
 class TerminalPanel(QWidget):
     """The Terminal Logs tab: the process output, with copy and clear."""
@@ -198,14 +201,13 @@ class TerminalPanel(QWidget):
     def content(self):
         return self.text.toPlainText()
 
-
 class MainWindow(QWidget):
     """The application shell and the coordinator between tabs."""
 
     def __init__(self):
         super().__init__()
         self.setWindowTitle("SD-CLI Desktop Manager")
-        self.resize(1280, 820)
+        self.resize(WINDOW_WIDTH, WINDOW_HEIGHT)
 
         os.makedirs(PROFILES_DIR, exist_ok=True)
         os.makedirs(OUTPUT_DIR, exist_ok=True)
@@ -224,9 +226,6 @@ class MainWindow(QWidget):
 
         self.status_label = QLabel("Ready")
         self.status_label.setStyleSheet(f"color: {TEXT_SECONDARY}; font-weight: bold;")
-
-        # The panels first: a tab's constructor can reach refresh_command, and the
-        # command preview lives on these panels.
         self.output_panel = OutputPanel(self)
         self.terminal_panel = TerminalPanel(self)
         self.generator_tab = GeneratorTab(self)
@@ -236,9 +235,6 @@ class MainWindow(QWidget):
         self.inpaint_tab = InpaintTab(self)
 
         self.build_ui()
-
-        # The inpaint tab and the Generator tab share one Input Image, so picking the
-        # image in either tab writes the box in the other.
         self.state.watch("init_img", self.sync_init_img)
 
         self.state.scan_models()
@@ -269,33 +265,28 @@ class MainWindow(QWidget):
         notebook.addTab(self.prompt_helper_tab, "Prompt Helper")
         notebook.addTab(self.history_tab, "Execution History")
         notebook.addTab(self.inpaint_tab, "Inpaint")
-        # Six labels do not always fit the bar, so the corner dropdown lists every
-        # tab by name: the clipped tabs stay reachable.
         self.build_tab_menu(notebook)
 
         splitter = QSplitter(Qt.Horizontal)
         splitter.addWidget(self.generator_tab)
         # The tab labels need the bar wide enough to show all six tabs at once.
-        notebook.setMinimumWidth(470)
+        notebook.setMinimumWidth(NOTEBOOK_MIN_WIDTH)
         splitter.addWidget(notebook)
-        # 50/50: each pane gets half the window. Equal stretch factors make both
-        # panes grow with the window, the handle is wide enough to grab, and
-        # panes cannot be collapsed to nothing by dragging.
-        splitter.setHandleWidth(8)
+        splitter.setHandleWidth(SPLIT_HANDLE)
         splitter.setCollapsible(0, False)
         splitter.setCollapsible(1, False)
         splitter.setStretchFactor(0, 1)
         splitter.setStretchFactor(1, 1)
-        splitter.setSizes([640, 640])
+        splitter.setSizes([PANE_WIDTH, PANE_WIDTH])
 
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setContentsMargins(PANEL_MARGIN, PANEL_MARGIN, PANEL_MARGIN, PANEL_MARGIN)
         layout.addWidget(splitter)
 
     def build_tab_menu(self, notebook):
         """The tab bar's corner button: one menu entry per tab."""
         button = HoverButton("▼")
-        button.setFixedWidth(26)
+        button.setFixedWidth(ICON_WIDTH)
         menu = QMenu(notebook)
         for index in range(notebook.count()):
             action = menu.addAction(notebook.tabText(index))
@@ -309,8 +300,7 @@ class MainWindow(QWidget):
     # ---------- command preview ----------
 
     def sync_init_img(self):
-        """Shows the same Input Image path in both boxes: the inpaint tab's picker and
-        the Generator tab's Image-to-Image row."""
+        """Shows the same Input Image path in both boxes: the inpaint tab's picker and the Generator tab's Image-to-Image row."""
         value = self.state.init_img
         self.inpaint_tab.set_input_text(value)
         self.generator_tab.set_init_img_text(value)
@@ -531,8 +521,7 @@ class MainWindow(QWidget):
         self._toast_timer.start(duration)
 
     def closeEvent(self, event):
-        """Asks before killing a running generation, then stops the window's process.
-        Closing the window on an accidental click must not end a long run silently."""
+        """Asks before killing a running generation, then stops the window's process. Closing the window on an accidental click must not end a long run silently."""
         if self.runner.is_running:
             answer = QMessageBox.question(
                 self, "Quit",
@@ -545,9 +534,8 @@ class MainWindow(QWidget):
             self.runner.kill()
         event.accept()
 
-
 def run():
-    """Entry point: build QApplication, install the theme, show the window."""
+    """Entry point: build QApplication, install the theme, show the window. The GUI Scale is already in the environment from sd-gui.py, so Qt starts at that size."""
     import sys
     from .theme import apply
     app = QApplication(sys.argv)

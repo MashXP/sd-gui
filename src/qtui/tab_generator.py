@@ -5,8 +5,7 @@ import os
 from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtGui import QFontMetrics, QKeySequence, QShortcut, QPixmap
 from PySide6.QtWidgets import (
-    QAbstractItemView, QCheckBox, QDialog, QFileDialog, QFormLayout, QGridLayout,
-    QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPlainTextEdit, QScrollArea,
+    QCheckBox, QDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QScrollArea,
     QSlider, QVBoxLayout, QWidget,
 )
 
@@ -14,34 +13,30 @@ import resolution
 import settings_store
 from art_styles import ART_STYLES
 
-from .command import build_command
 from .state import WORKSPACE_DIR
-from .theme import TEXT_SECONDARY
+from .theme import (
+    CAPTION_ROOM, DROP_WIDTH, FIELD_WIDTH, FORM_MIN_WIDTH, ICON_WIDTH, INNER_MARGIN,
+    LABEL2_WIDTH, LABEL_WIDTH, PANEL_MARGIN, PILL_WIDTH, PREVIEW_PADDING, PREVIEW_SIZE,
+    REF_THUMB, ROW_SPACING, SLIDER_WIDTH, SMALL_BOX_WIDTH, TEXT_SECONDARY,
+    TIGHT_SPACING,
+)
 from .widgets import (
-    AUDIO_FILTER, DEFAULT_NEG_LINES, DEFAULT_PROMPT_LINES, FIELD_WIDTH, IMAGE_FILTER,
-    LABEL2_WIDTH, LORA_FILTER, MAX_LINES, MIN_LINES, MODEL_FILTER, UPSCALE_FILTER,
-    VIDEO_FILTER, ICON_WIDTH, LABEL_WIDTH, PILL_WIDTH, Combo, Form, HoverButton, ResizableText,
-    Section, add_word_deletion, fill_column, fill_path, native_directory, native_file,
-    pair_field, path_inner, set_path_text,
+    AUDIO_FILTER, DEFAULT_NEG_LINES, DEFAULT_PROMPT_LINES, IMAGE_FILTER,
+    LORA_FILTER, MAX_LINES, MIN_LINES, MODEL_FILTER, UPSCALE_FILTER,
+    Combo, Form, HoverButton, ResizableText, Section, add_word_deletion,
+    fill_column, fill_path, native_directory, native_file, pair_field,
+    path_inner, set_path_text,
 )
 
-# label, file filter, is a directory, and whether the row has an image preview cell.
-# Audio rows have no preview, as in Tk: there is no picture to show for them.
+# Full prose: docs/qtui.md#tab_generator
 REF_KINDS = {
     "image": ("Reference Image (-r)", IMAGE_FILTER, False, True),
     "video": ("Reference Video Frames", None, True, True),
     "audio": ("Reference Audio", AUDIO_FILTER, False, False),
     "video_audio": ("Reference Video Audio", AUDIO_FILTER, False, False),
 }
-# -r is read by the image modes too (Flux Kontext), but --ref-video, --ref-audio and
-# --ref-video-audio are MiniMax-H3 Ref2VA video references: vid_gen is the only mode
-# that acts on them, so the image modes hide those rows.
 VIDEO_REF_KINDS = ("video", "audio", "video_audio")
-THUMB = 48
-# The megapixel budget the +/- buttons step through, as in the Tk app.
-# Which sections each Generation Mode uses. The rows that feed a flag the mode ignores
-# are hidden, so the form shows only what the mode can act on; the command builder
-# still writes the flags for whatever is filled in.
+THUMB = REF_THUMB
 BASE_SECTIONS = ("Base Generation", "VAE & Performance Flags", "Advanced & Extra Flags")
 GENERATION_SECTIONS = ("Prompts", "Resolution & Sampling", "Sample & Steps",
                        "Guidance & SLG", "LoRA Configuration",
@@ -63,12 +58,8 @@ MP_MAX = 16.0
 # The frame names a video-directory preview cell shows, same list as the Tk app.
 IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".bmp")
 
-
 def preview_source(path):
-    """The image a path previews: the file itself, or the alphabetically first
-    frame when the path is a video frame directory. None when it is missing, as in
-    Tk's ref_preview_source. The row thumbnail and the preview window share this one.
-    """
+    """The image a path previews: the file itself, or the alphabetically first frame when the path is a video frame directory. None when it is missing, as in Tk's ref_preview_source. The row thumbnail and the preview window share this one."""
     full = os.path.join(WORKSPACE_DIR, path) if path and not os.path.isabs(path) else path
     if not full:
         return None
@@ -79,7 +70,6 @@ def preview_source(path):
             return None
         full = os.path.join(full, frames[0])
     return full if os.path.isfile(full) else None
-
 
 class ThumbLabel(QLabel):
     """A fixed preview cell; a click opens the image in its own window."""
@@ -110,31 +100,27 @@ class ThumbLabel(QLabel):
         full = preview_source(self.path_getter())
         if not full:
             return
-        preview = QPixmap(full).scaled(400, 400, Qt.KeepAspectRatio,
+        preview = QPixmap(full).scaled(PREVIEW_SIZE, PREVIEW_SIZE, Qt.KeepAspectRatio,
                                        Qt.SmoothTransformation)
         if preview.isNull():
             return
         dialog = QDialog(self)
         dialog.setWindowTitle(os.path.basename(full))
         layout = QVBoxLayout(dialog)
-        layout.setContentsMargins(10, 10, 10, 10)
-        layout.setSpacing(4)
+        layout.setContentsMargins(PREVIEW_PADDING, PREVIEW_PADDING, PREVIEW_PADDING, PREVIEW_PADDING)
+        layout.setSpacing(INNER_MARGIN)
         label = QLabel(dialog)
         label.setPixmap(preview)
         layout.addWidget(label)
-        # The full path is captioned under the picture, wrapped to the image width,
-        # as in the Tk preview window.
         caption = QLabel(full, dialog)
         caption.setStyleSheet(f"color: {TEXT_SECONDARY};")
         caption.setWordWrap(True)
         caption.setMaximumWidth(preview.width())
         layout.addWidget(caption)
-        # Escape closes it, the same as Tk's binding, and the window is fixed to the
-        # image plus the caption line so it opens exactly around the picture.
         QShortcut(QKeySequence("Escape"), dialog, activated=dialog.close)
-        dialog.setFixedSize(preview.width() + 20, preview.height() + 56)
+        dialog.setFixedSize(preview.width() + 2 * PREVIEW_PADDING,
+                            preview.height() + CAPTION_ROOM)
         dialog.exec()
-
 
 class GeneratorTab(QWidget):
     def __init__(self, app):
@@ -181,8 +167,7 @@ class GeneratorTab(QWidget):
         row.addWidget(widget)
         if extra is not None:
             row.addWidget(extra)
-        # The field keeps its width and the trailing stretch absorbs the rest, so
-        # the box sits right after the label.
+        # Full prose: docs/qtui.md#construction-helpers
         row.addStretch(1)
         layout.addLayout(row)
         return row
@@ -193,18 +178,16 @@ class GeneratorTab(QWidget):
         return section
 
     def build_ui(self):
-        # The form column's minimum is the widest form row plus the scroll bar; the
-        # run controls live on the Output tab, so the tab is the form alone.
         left = self.build_left()
-        left.setMinimumWidth(432)
+        left.setMinimumWidth(FORM_MIN_WIDTH)
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setContentsMargins(PANEL_MARGIN, PANEL_MARGIN, PANEL_MARGIN, PANEL_MARGIN)
         layout.addWidget(left)
 
     def build_left(self):
         left = QWidget()
         layout = QVBoxLayout(left)
-        layout.setContentsMargins(4, 4, 4, 4)
+        layout.setContentsMargins(INNER_MARGIN, INNER_MARGIN, INNER_MARGIN, INNER_MARGIN)
         header = QHBoxLayout()
         header.addWidget(QLabel("Profiles"))
         header.addStretch(1)
@@ -214,13 +197,8 @@ class GeneratorTab(QWidget):
         layout.addLayout(header)
 
         profile_row = QHBoxLayout()
-        # Editable so typing a fragment filters the profile list to the entries
-        # containing it; a partial word is not a profile, so the load is gated in
-        # on_profile_text.
         self.profile_combo.setEditable(True)
         self.profile_combo.currentTextChanged.connect(self.on_profile_text)
-        # Both boxes share the row's slack: a row with no stretch leaves the combo
-        # its 39 px minimum, which cannot show a profile name.
         profile_row.addWidget(self.profile_combo, 1)
         self.save_name.setPlaceholderText("profile name")
         profile_row.addWidget(self.save_name, 1)
@@ -235,8 +213,8 @@ class GeneratorTab(QWidget):
         scroll.setWidgetResizable(True)
         form_widget = QWidget()
         form = QVBoxLayout(form_widget)
-        form.setContentsMargins(4, 4, 4, 4)
-        form.setSpacing(6)
+        form.setContentsMargins(INNER_MARGIN, INNER_MARGIN, INNER_MARGIN, INNER_MARGIN)
+        form.setSpacing(ROW_SPACING)
         self.build_form(form)
         scroll.setWidget(form_widget)
         layout.addWidget(scroll)
@@ -245,20 +223,14 @@ class GeneratorTab(QWidget):
     def build_form(self, form):
         base = self.section("Base Generation")
         base.setChecked(True)
-        # The binary decides which rows the form shows: sd-server has no negative
-        # prompt, batch or output filename, and gains Listen IP / Port.
         binary_combo = self.binary_combo = self.form.combo("binary", ["sd-cli", "sd-server"], editable=False)
         binary_combo.currentTextChanged.connect(self.update_layout_for_binary_mode)
         base.add(self.field_row("Binary Mode", binary_combo, fill=False))
-        # The mode decides which option sections the form shows, so picking one both
-        # hides the sections it ignores and rebuilds the command preview.
         mode_combo = self.form.combo("mode", ["img_gen", "adetailer", "vid_gen", "convert", "upscale", "metadata"], editable=False)
         mode_combo.currentTextChanged.connect(self.apply_mode)
         base.add(self.field_row("Generation Mode", mode_combo, fill=False))
         base.add(self.field_row("Backend Execution", self.form.combo("backend", ["llm=cpu", "llm=gpu", "cpu", "gpu", "llm=cpu,controlnet=cpu"], editable=False), fill=False))
         base.add(self.field_row("Art Style", self.form.combo("art_style", ["None"] + [n for n, _, _ in ART_STYLES], editable=False), fill=False))
-        # Every model box is a dropdown over the scanned models, so the user picks a
-        # file from the workspace scan and can still type a path.
         for label, attr, title, pattern in (
             ("Diffusion Model", "model", "Select Diffusion Model", MODEL_FILTER),
             ("Text Encoder (T5XXL)", "t5xxl", "Select T5XXL Text Encoder", MODEL_FILTER),
@@ -282,8 +254,6 @@ class GeneratorTab(QWidget):
         prompt_section.add(self.prompt_box)
         self.neg_edit.setPlainText(self.state.neg_prompt)
         self.neg_edit.textChanged.connect(self.on_prompt_changed)
-        # sd-server has no -n flag, so the negative prompt row is hidden with the
-        # other CLI-only rows, as Tk's grid_remove does.
         neg_label = self.neg_label = QLabel("Negative Prompt")
         prompt_section.add(neg_label)
         prompt_section.add(self.neg_box)
@@ -298,14 +268,12 @@ class GeneratorTab(QWidget):
         width_combo.currentTextChanged.connect(self.update_readout)
         height_combo.currentTextChanged.connect(self.update_readout)
         params.add(self.two_fields("Width", width_combo, "Height", height_combo))
-        # Picking an aspect ratio recomputes W and H from the megapixel budget, as Tk's
-        # combo does; "Custom" leaves a manually typed size alone.
         aspect_combo = self.form.combo("aspect_ratio", resolution.ASPECT_RATIO_LABELS, editable=False)
         aspect_combo.currentTextChanged.connect(lambda text: self.on_resolution_change())
         params.add(self.field_row("Aspect Ratio", aspect_combo, fill=False))
         mp_row = QHBoxLayout()
         mp_row.setContentsMargins(0, 0, 0, 0)
-        mp_row.setSpacing(6)
+        mp_row.setSpacing(ROW_SPACING)
         mp_row.addWidget(self.field_label("Megapixels"))
         mp_edit = self.form.line("megapixels", width=70)
         mp_edit.textChanged.connect(self.on_resolution_change)
@@ -316,27 +284,22 @@ class GeneratorTab(QWidget):
             button.setToolTip(f"{'Decrease' if step < 0 else 'Increase'} megapixels by 0.1")
             button.clicked.connect(lambda _, s=step: self.step_megapixels(s))
             mp_row.addWidget(button)
-        # The budget is dragged, as the inpaint Opacity slider is: the box keeps the
-        # exact number, the slider moves it in 0.1 steps, and the image size follows.
         self.mp_slider = QSlider(Qt.Horizontal)
         self.mp_slider.setRange(int(MP_MIN * 10), int(MP_MAX * 10))
         self.mp_slider.setSingleStep(1)
-        self.mp_slider.setFixedWidth(120)
+        self.mp_slider.setFixedWidth(SLIDER_WIDTH)
         self.mp_slider.setToolTip("Drag to change the megapixel budget")
         self.mp_slider.setValue(int(round(float(self.state.megapixels) * 10)))
         self.mp_slider.valueChanged.connect(self.on_mp_slider)
         mp_row.addWidget(self.mp_slider)
         mp_row.addWidget(QLabel("MP"))
-        # The step box, the "/ step" text and the readout move to the row below: the
-        # slider is 120 px wide, and all of them in one row is wider than the pane,
-        # which widens the form and clips the path fields.
         params.add_layout(mp_row)
         step_row = QHBoxLayout()
         step_row.setContentsMargins(0, 0, 0, 0)
-        step_row.setSpacing(6)
+        step_row.setSpacing(ROW_SPACING)
         # The box starts at the same x as the Megapixels box, so the columns line up.
-        step_row.addSpacing(LABEL_WIDTH + 6)
-        mult_edit = self.form.line("res_multiple", width=60)
+        step_row.addSpacing(LABEL_WIDTH + ROW_SPACING)
+        mult_edit = self.form.line("res_multiple", width=SMALL_BOX_WIDTH)
         mult_edit.textChanged.connect(self.on_resolution_change)
         step_row.addWidget(mult_edit)
         step_row.addWidget(QLabel("/ step"))
@@ -348,23 +311,17 @@ class GeneratorTab(QWidget):
                                    "CFG", self.form.line("cfg", width=70)))
         seed_row = QHBoxLayout()
         seed_row.setContentsMargins(0, 0, 0, 0)
-        seed_row.setSpacing(6)
+        seed_row.setSpacing(ROW_SPACING)
         seed_row.addWidget(self.field_label("Seed"))
-        # The minimum is the field column width, so the seed box starts at the same x
-        # as every paired row; it hugs its text, so Random sits right after it, as in Tk.
         seed_row.addWidget(self.form.line("seed", width=FIELD_WIDTH))
         seed_check = self.form.check("random_seed", "Random")
-        # Checking Random re-rolls the box right away, so the value shown is the one
-        # the next run uses; unchecking locks the current seed.
         seed_check.toggled.connect(lambda on: self.app.roll_seed() if on else None)
         seed_row.addWidget(seed_check)
         seed_row.addStretch(1)
         params.add_layout(seed_row)
         params.add(self.field_row("Max VRAM", self.form.line("max_vram", width=80)))
-        # Tk's Batch Count / Index row: the batch box and the begin-index box side by
-        # side. Both feed CLI-only flags, so the row is hidden for sd-server.
-        batch_row = self.batch_row = self.two_fields("Batch Count", self.form.line("batch_count", width=60),
-                                    "Begin Idx", self.form.line("output_begin_idx", width=60))
+        batch_row = self.batch_row = self.two_fields("Batch Count", self.form.line("batch_count", width=SMALL_BOX_WIDTH),
+                                    "Begin Idx", self.form.line("output_begin_idx", width=SMALL_BOX_WIDTH))
         output_row = self.output_row = self.path_row("Output Filename", "output", "Select Output", IMAGE_FILTER)
         params.add(batch_row)
         params.add(output_row)
@@ -381,21 +338,16 @@ class GeneratorTab(QWidget):
         sample.add(self.field_row("Sampling Method", self.combo_sampler, fill=False))
         sample.add(self.field_row("Scheduler", self.combo_scheduler, fill=False))
         form.addWidget(sample)
-
-        # The video rows live in their own section, so the mode can hide them: only
-        # vid_gen uses Flow, seconds, frames and FPS.
         video = self.section("Video & Flow")
         vid_row = QHBoxLayout()
         vid_row.setContentsMargins(0, 0, 0, 0)
-        vid_row.setSpacing(6)
+        vid_row.setSpacing(ROW_SPACING)
         vid_fields = {}
         for label, attr in (("Flow", "flow_shift"), ("Sec", "video_seconds"), ("Frames", "video_frames"), ("FPS", "fps")):
             edit = self.form.line(attr, width=70)
             vid_fields[attr] = edit
             vid_row.addWidget(QLabel(label))
             vid_row.addWidget(edit)
-        # Seconds, frames and FPS are one calculation: typing any of them fills the
-        # others, so the entries never have to be updated by hand.
         vid_fields["video_seconds"].textChanged.connect(self.on_video_seconds_change)
         vid_fields["video_frames"].textChanged.connect(self.on_video_frames_change)
         vid_fields["fps"].textChanged.connect(self.on_fps_change)
@@ -405,8 +357,6 @@ class GeneratorTab(QWidget):
 
         guide = self.section("Guidance & SLG")
         guide.add(self.field_row("Distilled Guidance", self.form.line("guidance", width=90), fill=False))
-        # Tk's row is scale and skip layers side by side, and --skip-layers is built
-        # from state.skip_layers, so the box has to be on the form.
         guide.add(self.two_fields("SLG Scale", self.form.line("slg_scale", width=70),
                                   "Skip Layers", self.form.line("skip_layers", width=70)))
         form.addWidget(guide)
@@ -419,8 +369,6 @@ class GeneratorTab(QWidget):
         top.addStretch(1)
         lora.add_layout(top)
         lora.add(self.field_row("Apply Mode", self.form.combo("lora_apply_mode", ["", "auto", "immediately", "at_runtime"], editable=False), fill=False))
-        # One empty row is ready from the start, so a LoRA can be typed straight in;
-        # the small + adds more rows. The tooltip says what the icon does.
         self.lora_container = QVBoxLayout()
         holder = QWidget()
         holder.setLayout(self.lora_container)
@@ -429,8 +377,6 @@ class GeneratorTab(QWidget):
         add.setFixedWidth(ICON_WIDTH)
         add.setToolTip("Add a LoRA row")
         add.clicked.connect(self.add_lora_row)
-        # The second pill picks a LoRA file from anywhere on disk and appends a row
-        # for it, as Tk's ">" does.
         pick = HoverButton(">")
         pick.setFixedWidth(PILL_WIDTH)
         pick.setToolTip("Pick a LoRA file and add a row for it")
@@ -487,8 +433,6 @@ class GeneratorTab(QWidget):
 
         refs = self.section("Reference Conditioning (Ref2VA)")
         for kind, (label, pattern, directory, _has_thumb) in REF_KINDS.items():
-            # Label, a small + to add a row, and a > that picks a file and adds it as
-            # a row, as Tk's "+ Add" and ">" in the head line.
             head = QWidget()
             head_layout = QHBoxLayout(head)
             head_layout.setContentsMargins(0, 0, 0, 0)
@@ -510,18 +454,14 @@ class GeneratorTab(QWidget):
             container = QWidget()
             container.setLayout(holder)
             self.ref_containers[kind] = holder
-            # Head line and rows travel as one group, so the mode can hide the
-            # references it does not read.
             group = QWidget()
             group_layout = QVBoxLayout(group)
             group_layout.setContentsMargins(0, 0, 0, 0)
-            group_layout.setSpacing(2)
+            group_layout.setSpacing(TIGHT_SPACING)
             group_layout.addWidget(head)
             group_layout.addWidget(container)
             self.ref_groups[kind] = group
             refs.add(group)
-            # One empty row is there from the start, so a path can be typed in
-            # without pressing anything.
             self.add_ref_row(kind)
         form.addWidget(refs)
 
@@ -538,16 +478,7 @@ class GeneratorTab(QWidget):
         self.apply_mode()
 
     def apply_mode(self):
-        """Show the sections the current Generation Mode uses, hide the rest.
-
-        The mode is what decides whether a section's rows can do anything: Flow,
-        seconds, frames and FPS are only read by vid_gen, the upscale flags only by
-        upscale, sampling and prompts not at all by convert or metadata. The reference
-        rows are split the same way: -r is read by the image modes, --ref-video,
-        --ref-audio and --ref-video-audio only by vid_gen. The command builder is
-        untouched, so a hidden section's value still goes into the command if it is
-        filled in.
-        """
+        """Show the sections the current Generation Mode uses, hide the rest."""
         mode = self.state.mode.strip()
         allowed = set(MODE_SECTIONS.get(mode, MODE_SECTIONS["img_gen"]))
         for title, section in self.sections.items():
@@ -559,17 +490,11 @@ class GeneratorTab(QWidget):
         self.app.refresh_command()
 
     def two_fields(self, label1, widget1, label2, widget2):
-        """Two boxes on one row, each right next to its label.
-
-        The label column and the two field columns have one width for every row, so
-        the first box and the second box start at the same x across the whole form.
-        The spare space goes to the end of the row, so a pair stays packed together
-        like the Tk row of small entries.
-        """
+        """Two boxes on one row, each right next to its label."""
         holder = QWidget()
         grid = QGridLayout()
         grid.setContentsMargins(0, 0, 0, 0)
-        grid.setSpacing(6)
+        grid.setSpacing(ROW_SPACING)
         grid.addWidget(self.field_label(label1), 0, 0)
         grid.addWidget(pair_field(widget1), 0, 1)
         grid.addWidget(self.pair_label(label2), 0, 2)
@@ -590,17 +515,10 @@ class GeneratorTab(QWidget):
         return name
 
     def field_row(self, label, widget, fill=True, extra=None):
-        """One field after its label, the way Tk's sticky column fills the row.
-
-        Used where the field is longer than a paired column: the picklists (binary,
-        mode, backend, art style, sampler, scheduler, cache, apply mode, aspect ratio)
-        and the long text values. The box starts at the same x as every other field
-        and takes the rest of the row, so its widest entry stays readable. fill=False
-        keeps a small value box hugging its text, the way Tk's sticky 'w' rows do.
-        """
+        """One field after its label, the way Tk's sticky column fills the row."""
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(6)
+        row.setSpacing(ROW_SPACING)
         row.addWidget(self.field_label(label))
         if fill:
             fill_column(widget)
@@ -618,14 +536,12 @@ class GeneratorTab(QWidget):
                  no_button=False, values=None):
         if no_button:
             widget = self.form.line(attr, fill=True, bind=False)
-            # Bound as a path field, so sync() keeps the box filling the row instead
-            # of shrinking it to the text like a value field.
             self.form.bindings.append((widget, attr, "path"))
         else:
             widget = self.form.path(attr, title, pattern, directory, self, values)
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
-        row.setSpacing(6)
+        row.setSpacing(ROW_SPACING)
         row.addWidget(self.field_label(label))
         if preview:
             thumb = ThumbLabel(lambda a=attr: getattr(self.state, a))
@@ -633,8 +549,6 @@ class GeneratorTab(QWidget):
             inner = path_inner(widget)
             if inner:
                 inner.textChanged.connect(lambda text, t=thumb: t.set_path(text))
-            # Registered so a profile restore refreshes the thumbnail: sync() blocks
-            # the text signal, so the live connection does not fire there.
             self.preview_thumbs.append((attr, thumb))
             row.addWidget(thumb)
         row.addWidget(widget, 1)
@@ -652,16 +566,11 @@ class GeneratorTab(QWidget):
         # The box has to show the whole profile name plus its drop-down arrow.
         metrics = QFontMetrics(self.profile_combo.font())
         widest = max([metrics.horizontalAdvance(name) for name in names] + [0])
-        self.profile_combo.setMinimumWidth(widest + 22)
+        self.profile_combo.setMinimumWidth(widest + DROP_WIDTH)
         self.profile_combo.setCurrentText(self.state.profile_name or "")
 
     def on_profile_text(self, name):
-        """Loads a profile only when the box holds a complete profile name.
-
-        The box is editable so the user can type a fragment and filter the list, and
-        typing that fragment fires currentTextChanged as well. A fragment is not a
-        profile, so the load is skipped until the text matches a saved name.
-        """
+        """Loads a profile only when the box holds a complete profile name."""
         if name.strip() in self.state.profile_list:
             self.app.on_profile_selected(name)
 
@@ -679,8 +588,7 @@ class GeneratorTab(QWidget):
                     combo.setCurrentText(current)
 
     def refresh_paths(self):
-        """Re-seeds every scanned dropdown after a workspace rescan: the model boxes,
-        the reference boxes, and each LoRA row's list, keeping the text in each box."""
+        """Re-seeds every scanned dropdown after a workspace rescan: the model boxes, the reference boxes, and each LoRA row's list, keeping the text in each box."""
         self.form.refresh_paths()
         for combo in self.lora_combos:
             current = combo.currentText()
@@ -734,17 +642,12 @@ class GeneratorTab(QWidget):
         self.apply_megapixels()
 
     def on_mp_slider(self, value):
-        """Dragging the megapixel slider writes the budget (slider is in tenths),
-        then applies it to the image size like the +/- buttons do."""
+        """Dragging the megapixel slider writes the budget (slider is in tenths), then applies it to the image size like the +/- buttons do."""
         self.state.megapixels = f"{value / 10:.1f}"
         self.apply_megapixels()
 
     def apply_megapixels(self):
-        """Applies the current megapixel budget to the image size.
-
-        A preset aspect ratio recomputes W/H from that ratio. Custom keeps the ratio
-        the current size has, so the slider moves the image size in every mode.
-        """
+        """Applies the current megapixel budget to the image size."""
         label = self.state.aspect_ratio
         if label == resolution.CUSTOM or not label:
             try:
@@ -762,10 +665,7 @@ class GeneratorTab(QWidget):
             self.on_resolution_change()
 
     def update_readout(self):
-        """Shows the size and the megapixels it produces, so the readout follows
-        every size field as it changes, and keeps the megapixel slider in step with
-        the budget the other size fields write.
-        """
+        """Shows the size and the megapixels it produces, so the readout follows every size field as it changes, and keeps the megapixel slider in step with the budget the other size fields write."""
         mp = resolution.megapixels_of(self.state.width, self.state.height)
         self.readout.setText(f"{self.state.width}x{self.state.height}" if mp <= 0
                              else f"{self.state.width}x{self.state.height} = {mp:.2f} MP")
@@ -780,10 +680,7 @@ class GeneratorTab(QWidget):
                 self.mp_slider.setValue(value)
 
     def on_resolution_change(self):
-        """Recomputes width/height from the aspect ratio and megapixel budget.
-
-        "Custom" is a no-op, so a manually typed size is never silently overwritten.
-        """
+        """Recomputes width/height from the aspect ratio and megapixel budget."""
         label = self.state.aspect_ratio
         if label == resolution.CUSTOM or not label:
             self.update_readout()
@@ -814,9 +711,7 @@ class GeneratorTab(QWidget):
         except ValueError:
             pass
         self.form.sync()
-        # The derivation writes the partner field with signals blocked, so the preview
-        # has to be rebuilt here: on its own the binding fires before the derived value
-        # exists and the command shows the pre-derivation Frames/Seconds.
+        # Full prose: docs/qtui.md#state---widgets
         self.app.refresh_command()
 
     def on_video_frames_change(self):
@@ -855,15 +750,12 @@ class GeneratorTab(QWidget):
         self.build_lora_widget(row)
 
     def build_lora_widget(self, row):
-        """One LoRA row: path, strength, browse, remove. The widgets write into
-        the row dict, which is the same dict the command builder reads."""
+        """One LoRA row: path, strength, browse, remove. The widgets write into the row dict, which is the same dict the command builder reads."""
         widget = QWidget()
         layout = QHBoxLayout(widget)
         layout.setContentsMargins(0, 0, 0, 0)
         check = QCheckBox()
         check.setChecked(row["enabled"])
-        # The path box is a dropdown over the scanned LoRAs, and a path can be typed
-        # into it as well, exactly like the Tk combobox row.
         path_edit = Combo()
         path_edit.setEditable(True)
         fill_path(path_edit)
@@ -872,7 +764,7 @@ class GeneratorTab(QWidget):
         self.lora_combos.append(path_edit)
         strength_edit = QLineEdit()
         strength_edit.setText(str(row["strength"]))
-        strength_edit.setFixedWidth(60)
+        strength_edit.setFixedWidth(SMALL_BOX_WIDTH)
         browse = HoverButton(">")
         browse.setFixedWidth(PILL_WIDTH)
         browse.setToolTip("Pick a LoRA file for this row")
@@ -884,8 +776,6 @@ class GeneratorTab(QWidget):
         strength_edit.textChanged.connect(lambda text: (row.update(strength=text), self.app.refresh_command()))
         browse.clicked.connect(lambda: self.set_lora_path(path_edit, row))
         remove.clicked.connect(lambda: self.remove_lora_row(widget, row))
-        # The path box is the only stretch item, so the extra width goes to the path
-        # and the small boxes keep their own size.
         layout.addWidget(check)
         layout.addWidget(path_edit, 1)
         layout.addWidget(strength_edit)
@@ -913,9 +803,7 @@ class GeneratorTab(QWidget):
         self.build_ref_widget(kind, path)
 
     def build_ref_widget(self, kind, path):
-        """One reference row: preview cell (image and video kinds only), path, remove.
-        Used by add_ref_row and by sync_from_state, so rebuilding from the state never
-        appends to it."""
+        """One reference row: preview cell (image and video kinds only), path, remove. Used by add_ref_row and by sync_from_state, so rebuilding from the state never appends to it."""
         widget = QWidget()
         layout = QHBoxLayout(widget)
         layout.setContentsMargins(0, 0, 0, 0)
@@ -947,8 +835,7 @@ class GeneratorTab(QWidget):
         self.app.refresh_command()
 
     def browse_ref_file(self, kind):
-        """Picks a reference file, or a frame directory for --ref-video, and adds the
-        picked path as a new row, as Tk's browse button does."""
+        """Picks a reference file, or a frame directory for --ref-video, and adds the picked path as a new row, as Tk's browse button does."""
         label, pattern, directory, _has_thumb = REF_KINDS[kind]
         picked = native_directory(self, f"Select {label}") if directory else native_file(self, label, pattern or IMAGE_FILTER)
         if picked:
@@ -962,8 +849,7 @@ class GeneratorTab(QWidget):
         self.app.refresh_command()
 
     def set_init_img_text(self, text):
-        """Updates the Input Image box and its thumbnail when the inpaint tab picks the
-        same image. Signals are blocked, so the write does not loop back through state."""
+        """Updates the Input Image box and its thumbnail when the inpaint tab picks the same image. Signals are blocked, so the write does not loop back through state."""
         for widget, attr, kind in self.form.bindings:
             if attr == "init_img" and kind == "path":
                 inner = path_inner(widget)
@@ -976,11 +862,7 @@ class GeneratorTab(QWidget):
 
     def sync_from_state(self):
         self.form.sync()
-        # A profile or history load writes state directly, so the inpaint tab's Input
-        # Image box is refreshed here as well.
         self.app.sync_init_img()
-        # The path boxes are written with signals blocked, so the preview thumbnails
-        # are refreshed from state here as well.
         for attr, thumb in self.preview_thumbs:
             thumb.set_path(getattr(self.state, attr))
         for edit in (self.prompt_edit, self.neg_edit):
@@ -1015,6 +897,4 @@ class GeneratorTab(QWidget):
         for widget in self.cli_widgets:
             if isinstance(widget, QWidget):
                 widget.setVisible(not server)
-        # Tk's version ends by rebuilding the preview, so the command shown matches
-        # the rows the binary can actually use.
         self.app.refresh_command()

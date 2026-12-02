@@ -30,22 +30,6 @@ ASPECT_RATIO_LABELS = [label for label, _, _ in ASPECT_RATIOS] + [CUSTOM]
 
 _RATIO_MAP = {label: (wr, hr) for label, wr, hr in ASPECT_RATIOS}
 
-# Presets sized for the model families this GUI drives.
-# (label, width, height)
-RESOLUTION_PRESETS = [
-    ("SD 1.5 (512)", 512, 512),
-    ("SDXL 1:1", 1024, 1024),
-    ("SDXL 2:3", 832, 1216),
-    ("SDXL 3:2", 1216, 832),
-    ("SDXL 16:9", 1344, 768),
-    ("Flux 1:1", 1024, 1024),
-    ("Flux 16:9", 1344, 768),
-    ("Flux 2:1", 1408, 704),
-]
-
-PRESET_LABELS = [label for label, _, _ in RESOLUTION_PRESETS]
-_PRESET_MAP = {label: (w, h) for label, w, h in RESOLUTION_PRESETS}
-
 
 def round_to_multiple(value, multiple):
     """Rounds value to the nearest multiple, never returning less than one step."""
@@ -80,13 +64,6 @@ def resolution_from_megapixels(aspect_label, megapixels, multiple=8):
     return width, height
 
 
-def resolution_from_preset(preset_label):
-    """Returns the fixed (width, height) for a named model preset."""
-    if preset_label not in _PRESET_MAP:
-        raise ValueError(f"unknown preset: {preset_label!r}")
-    return _PRESET_MAP[preset_label]
-
-
 def scale_to_megapixels(width, height, megapixels, multiple=8):
     """Scales a width/height pair to a pixel budget, keeping the ratio it already has.
 
@@ -112,15 +89,3 @@ def megapixels_of(width, height):
         return (float(width) * float(height)) / (1024 * 1024)
     except (TypeError, ValueError):
         return 0.0
-
-
-def is_valid_resolution(width, height, multiple=8):
-    """True when both dimensions are positive multiples, as latents require."""
-    try:
-        width = int(width)
-        height = int(height)
-    except (TypeError, ValueError):
-        return False
-    if width <= 0 or height <= 0 or multiple < 1:
-        return False
-    return width % multiple == 0 and height % multiple == 0

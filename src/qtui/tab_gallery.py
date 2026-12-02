@@ -12,21 +12,17 @@ from PySide6.QtWidgets import (
 )
 
 from .state import OUTPUT_DIR
-from .theme import ACCENT, BG_CARD, BG_INPUT, BORDER, TEXT_PRIMARY, TEXT_SECONDARY
+from .theme import (
+    ACCENT, BG_CARD, BG_INPUT, BORDER, CARD_HEIGHT, CARD_SPACING, CARD_WIDTH,
+    GALLERY_THUMB, PANEL_MARGIN, TEXT_PRIMARY, TEXT_SECONDARY, THUMB_HEIGHT,
+)
 from .widgets import HoverButton
 
 EXTENSIONS = ("*.png", "*.jpg", "*.jpeg", "*.webp", "*.mp4")
-CARD_WIDTH = 240
-CARD_SPACING = 10
-THUMB_SIZE = 220
-
 
 def columns_for(width):
-    """How many cards fit side by side in a pane of this width. The grid fills the
-    pane, so the number of columns follows its width: a fixed column count pushes the
-    last cards past the right edge, which the pane cannot show."""
+    """How many cards fit side by side in a pane of this width. The grid fills the pane, so the number of columns follows its width: a fixed column count pushes the last cards past the right edge, which the pane cannot show."""
     return max(1, (width + CARD_SPACING) // (CARD_WIDTH + CARD_SPACING))
-
 
 def open_external(path):
     """Opens a file with the platform's default handler."""
@@ -37,17 +33,16 @@ def open_external(path):
     else:
         subprocess.Popen(["xdg-open", path])
 
-
 class Card(QWidget):
     """One gallery tile: thumbnail plus filename. A click opens the file."""
 
     def __init__(self, path):
         super().__init__()
         self.path = path
-        self.setFixedSize(CARD_WIDTH, 260)
+        self.setFixedSize(CARD_WIDTH, CARD_HEIGHT)
         self.setStyleSheet(f"background: {BG_CARD}; border: 1px solid {BORDER};")
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(8, 8, 8, 8)
+        layout.setContentsMargins(PANEL_MARGIN, PANEL_MARGIN, PANEL_MARGIN, PANEL_MARGIN)
         name = os.path.basename(path)
         if path.lower().endswith(".mp4"):
             label = QLabel("VIDEO\n" + name)
@@ -64,7 +59,7 @@ class Card(QWidget):
             else:
                 thumb = QLabel()
                 thumb.setAlignment(Qt.AlignCenter)
-                thumb.setPixmap(pix.scaled(THUMB_SIZE, 200, Qt.KeepAspectRatio,
+                thumb.setPixmap(pix.scaled(GALLERY_THUMB, THUMB_HEIGHT, Qt.KeepAspectRatio,
                                            Qt.SmoothTransformation))
                 thumb.mousePressEvent = lambda event, p=path: open_external(p)
                 layout.addWidget(thumb)
@@ -72,9 +67,8 @@ class Card(QWidget):
         caption.setStyleSheet(f"color: {TEXT_SECONDARY};")
         caption.setAlignment(Qt.AlignCenter)
         caption.setWordWrap(True)
-        caption.setMaximumWidth(220)
+        caption.setMaximumWidth(GALLERY_THUMB)
         layout.addWidget(caption)
-
 
 class GalleryTab(QWidget):
     def __init__(self):

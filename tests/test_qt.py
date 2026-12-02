@@ -1,9 +1,4 @@
-"""Headless checks for the PySide6 rewrite.
-
-Run with QT_QPA_PLATFORM=offscreen; nothing pops up on screen. The suite works
-in a throwaway workspace so it never touches the real profiles, output folder
-or history database.
-"""
+"""Headless checks for the PySide6 rewrite."""
 
 import glob
 import json
@@ -21,8 +16,7 @@ os.makedirs(os.path.join(TMP, "profiles"), exist_ok=True)
 os.makedirs(os.path.join(TMP, "models"), exist_ok=True)
 os.makedirs(os.path.join(TMP, "lora"), exist_ok=True)
 
-# A stand-in for sd-cli: prints a seed line and exits, so the run lifecycle can
-# be exercised without a real binary.
+# Full prose: docs/tests.md#test_qt
 FAKE_CLI = os.path.join(TMP, "fake_cli.sh")
 with open(FAKE_CLI, "w") as fh:
     fh.write("#!/bin/sh\necho 'using seed 12345'\nexit 0\n")
@@ -47,7 +41,6 @@ QMessageBox.information = staticmethod(lambda *a, **k: None)
 
 from qtui.command import build_command
 from qtui.main_window import MainWindow
-from qtui.tab_generator import GeneratorTab
 from qtui.theme import apply
 
 app = QApplication([])
@@ -55,24 +48,16 @@ apply(app)
 
 results = []
 
-
 def check(name, ok, detail=""):
     results.append((name, bool(ok), detail))
     sys.stderr.write(f"{'ok ' if ok else 'FAIL'} {name} {detail}\n")
-
 
 def command_of(window):
     """The command as plain space-joined tokens, so substring checks read clearly."""
     return " ".join(build_command(window.state))
 
-
 def preview_of(window):
     return window.output_panel.command.toPlainText()
-
-
-def widgets_of(section_title, window):
-    return window.generator_tab.sections[section_title].findChildren(type(window.output_panel.btn_start))
-
 
 window = MainWindow()
 
@@ -94,7 +79,8 @@ check("one empty reference row per kind",
       all(len(window.state.ref_rows[kind]) == 1 for kind in window.state.ref_rows),
       str(window.state.ref_rows))
 
-from qtui.widgets import HoverButton, ICON_WIDTH, PILL_WIDTH
+from qtui.theme import ICON_WIDTH, PILL_WIDTH
+from qtui.widgets import HoverButton
 
 icons = [button for button in window.generator_tab.findChildren(HoverButton)
          if button.text() in ("+", ">", "x")]
@@ -125,8 +111,7 @@ from PySide6.QtTest import QTest
 from qtui.widgets import DEFAULT_PROMPT_LINES, DEFAULT_NEG_LINES, MAX_LINES, MIN_LINES
 
 def drag_grip(box, lines, start_lines=None):
-    """Press the grip strip under a box and drag it by a whole number of text lines,
-    the way a resize drag reaches the widget."""
+    """Press the grip strip under a box and drag it by a whole number of text lines, the way a resize drag reaches the widget."""
     line_px = box.line_height()
     start = box.lines if start_lines is None else start_lines
     QTest.mousePress(box.grip, Qt.LeftButton, pos=QPoint(60, 7))
@@ -136,8 +121,7 @@ def drag_grip(box, lines, start_lines=None):
 
 prompt_box = window.generator_tab.prompt_box
 neg_box = window.generator_tab.neg_box
-# The drag is measured in screen coordinates, so the window has to be mapped before
-# the grip drag can be read.
+# Full prose: docs/tests.md#prompt-box-resize
 window.show()
 app.processEvents()
 check("the prompt box is a text box with a drag grip under it",
@@ -242,7 +226,6 @@ check("preview cell only for image and video rows",
       and all(row_thumbs(kind) == 0 for kind in ("audio", "video_audio")),
       {kind: row_thumbs(kind) for kind in ("image", "video", "audio", "video_audio")})
 
-
 # ---------- megapixel stepping ----------
 
 window.state.aspect_ratio = "1:1 (Square)"
@@ -288,9 +271,7 @@ check("paired boxes share their row", pair_rows,
 
 combos = {attr: widget for widget, attr, kind in window.generator_tab.form.bindings
           if kind == "combo"}
-# Every picklist is built like the profile box: an editable box, so a click chooses
-# from the compact scrolling list and typing a fragment filters it, and the box is
-# wide enough to show the chosen value.
+# Full prose: docs/tests.md#paired-boxes
 PICKLISTS = ("binary", "mode", "backend", "art_style", "aspect_ratio",
              "sampler", "scheduler", "lora_apply_mode", "cache")
 picklist_ok = all(combos[a].isEditable()
@@ -321,8 +302,7 @@ window.generator_tab.on_fps_change()
 check("fps re-derives frames from seconds", window.state.video_frames == "24",
       f"{window.state.video_seconds}s x {window.state.fps}fps = {window.state.video_frames}")
 
-# Picking an aspect ratio recomputes the width and height boxes from the megapixel
-# budget; "Custom" leaves a manually typed size alone.
+# Full prose: docs/tests.md#seconds--frames--fps-linkage
 combos = {attr: widget for widget, attr, kind in window.generator_tab.form.bindings
           if kind == "combo"}
 window.state.megapixels = "1.0"
@@ -385,7 +365,7 @@ check("the slider drives a preset ratio",
 from PySide6.QtCore import QPoint
 from PySide6.QtGui import QFontMetrics
 from PySide6.QtWidgets import QComboBox, QLineEdit, QSizePolicy, QWidget
-from qtui.widgets import FIELD_WIDTH, LABEL_WIDTH
+from qtui.theme import FIELD_WIDTH
 
 window.resize(1280, 820)
 window.show()
@@ -399,8 +379,7 @@ hug = all(widget.width() >= FIELD_WIDTH if widget.property("column")
 check("value boxes hug their text, column boxes fill the column", hug)
 
 # ---------- reference browse ----------
-# The window is shown here so a hidden group really is hidden: in img_gen the video
-# and audio reference groups are off, so their buttons must not answer clicks.
+# Full prose: docs/tests.md#reference-browse
 
 picked = os.path.join(TMP, "ref_pick.png")
 QImage(64, 64, QImage.Format_RGB32).save(picked)
@@ -428,10 +407,6 @@ check("add + appends an empty row",
 # Put the reference rows back to one empty row each for the checks below.
 window.state.ref_rows = {kind: [""] for kind in window.state.ref_rows}
 window.generator_tab.sync_from_state()
-
-# Every pair# Each box has the width of its column, so every box on the form is the same size, and
-# each label sits right in front of its box: the gap between a label's right edge and
-# its box is the row's spacing.
 tab = window.generator_tab
 # Expand every section, so each row is laid out and measured for real.
 for section in tab.sections.values():
@@ -440,8 +415,6 @@ app.processEvents()
 boxes = [(attr, widget.mapTo(tab, QPoint(0, 0)).x(), widget.width())
          for widget, attr, kind in window.generator_tab.form.bindings
          if widget.property("column") and widget.isVisible()]
-# A box with a fixed width is a paired column box: exactly the column width. A box
-# filling its row (picklist, long text value, path) is at least the column width.
 fixed = [(attr, width) for widget, attr, kind in window.generator_tab.form.bindings
          if widget.property("column") and widget.isVisible()
          and widget.sizePolicy().horizontalPolicy() == QSizePolicy.Fixed
@@ -473,7 +446,7 @@ check("labels sit right in front of their boxes",
 
 picklists = ["binary", "mode", "backend", "art_style", "sampler", "scheduler",
              "cache", "aspect_ratio", "lora_apply_mode"]
-from qtui.widgets import DROP_WIDTH
+from qtui.theme import DROP_WIDTH
 
 combo_widths = {attr: (widget.width(), widget.minimumWidth())
                 for widget, attr, kind in tab.form.bindings if kind == "combo"}
@@ -483,16 +456,10 @@ widest = {attr: max(QFontMetrics(w.font()).horizontalAdvance(w.itemText(i))
 check("picklists show their widest entry",
       all(combo_widths[a][0] >= widest[a] + 20 for a in picklists),
       {a: (combo_widths.get(a), widest[a]) for a in picklists})
-# The box is the popup's width, so hugging its minimum (the widest entry plus the
-# arrow) is what keeps a long picklist such as Art Style from opening a wide block.
 check("picklists hug their text",
       all(combo_widths[a][0] == combo_widths[a][1]
           and combo_widths[a][1] >= widest[a] + DROP_WIDTH for a in picklists),
       {a: (combo_widths.get(a), widest[a]) for a in picklists})
-
-# Combo popups are the standard Qt dropdown, the same as the profile box: the combo's
-# own list view, nothing pinned to a custom size, and the popup shows at most
-# maxVisibleItems rows, so a long list scrolls with a scrollbar.
 combos = {attr: widget for widget, attr, kind in tab.form.bindings if kind == "combo"}
 combos["profile"] = tab.profile_combo
 combos["helper_art"] = window.prompt_helper_tab.combo_art_style
@@ -551,9 +518,6 @@ check("img_gen keeps the image reference and hides the video and audio ones",
       and not ref_groups["video_audio"].isVisible(),
       [kind for kind in ref_groups if ref_groups[kind].isVisible()])
 
-
-# A column box grows with the row, so typing a long value must not widen the column
-# and shift the pair next to it.
 steps = dict((attr, widget) for widget, attr, kind in window.generator_tab.form.bindings)
 before = steps["cfg"].width()
 steps["cfg"].setText("123456789012345678901234567890")
@@ -574,7 +538,7 @@ clipped = [widget.__class__.__name__ for widget in notebook_page.findChildren(QW
 check("nothing is clipped in the form pane", not clipped, str(clipped[:6]))
 
 from PySide6.QtWidgets import QComboBox
-from qtui.widgets import MIN_PATH_WIDTH
+from qtui.theme import MIN_PATH_WIDTH
 
 path_rows = [(attr, widget, widget if isinstance(widget, (QLineEdit, QComboBox))
               else widget.findChild(QComboBox) or widget.findChild(QLineEdit))
@@ -587,7 +551,7 @@ check("path boxes fill their rows",
 
 # ---------- art styles and chips ----------
 
-from qtui.tab_prompt_helper import ART_SCROLL_HEIGHT
+from qtui.theme import ART_SCROLL_HEIGHT
 
 helper = window.prompt_helper_tab
 window.notebook.setCurrentIndex(window.notebook.indexOf(helper))
@@ -599,8 +563,7 @@ check("style chip highlighted", helper.art_grid.buttons[first_style].text().star
 helper.apply_art_style(first_style)
 check("style toggles off", window.state.art_style == "None", window.state.art_style)
 
-# The style list is long (77 styles), so the card is capped and scrolls: the tag
-# categories below it stay on screen.
+# Full prose: docs/tests.md#art-styles-and-chips
 art_scroll = helper.art_grid.chip_scroll
 check("the art style card is capped to its scroll height",
       art_scroll is not None and art_scroll.height() == ART_SCROLL_HEIGHT,
@@ -672,8 +635,7 @@ check("profile fills widgets", window.generator_tab.form.bindings and
       preview_of(window).count("models/test.safetensors") == 1,
       preview_of(window))
 
-# The profile box is editable so typing a fragment narrows the list to the profiles
-# containing it. A fragment is not a profile, so typing one must not load anything.
+# Full prose: docs/tests.md#profiles
 from PySide6.QtWidgets import QCompleter
 
 profile_combo = window.generator_tab.profile_combo
@@ -707,7 +669,6 @@ check("the profile row fits inside the pane",
       <= window.generator_tab.mapTo(window, window.generator_tab.rect().topLeft()).x()
       + window.generator_tab.width(),
       str(profile_combo.mapTo(window, profile_combo.rect().topLeft()).x() + profile_combo.width()))
-
 
 window.rename_profile()
 check("no rename to same name", os.path.isfile(os.path.join(TMP, "profiles", "unittest.env")))
@@ -757,12 +718,16 @@ check("checking Random re-rolls the seed",
 
 # ---------- history ----------
 
-window.db.clear()
-window.db.add_entry("models/a.safetensors", "fox", "bad", 768, 768, "999",
-                    "output/a.png", "sd-cli -p fox", 3.5, "img_gen", 20, 6.0, "euler")
-window.db.add_entry("models/b.safetensors", "cat", "bad", 512, 512, "111",
-                    "output/b.png", "sd-cli -p cat", 2.0, "img_gen", 12, 7.0, "dpm2")
-window.history_tab.refresh_table()
+def seed_history():
+    """The two rows every history check reads: cleared database, oldest first, newest row last so it lands in table row 0, and the table refreshed."""
+    window.db.clear()
+    window.db.add_entry("models/a.safetensors", "fox", "bad", 768, 768, "999",
+                        "output/a.png", "sd-cli -p fox", 3.5, "img_gen", 20, 6.0, "euler")
+    window.db.add_entry("models/b.safetensors", "cat", "bad", 512, 512, "111",
+                        "output/b.png", "sd-cli -p cat", 2.0, "img_gen", 12, 7.0, "dpm2")
+    window.history_tab.refresh_table()
+
+seed_history()
 check("history rows shown", window.history_tab.table.rowCount() == 2,
       str(window.history_tab.table.rowCount()))
 
@@ -782,11 +747,7 @@ check("delete clears rows", window.history_tab.table.rowCount() == 0,
 from qtui.tab_history import COPY_COLUMNS
 
 prompt_col, seed_col = COPY_COLUMNS
-window.db.add_entry("models/a.safetensors", "fox", "bad", 768, 768, "999",
-                    "output/a.png", "sd-cli -p fox", 3.5, "img_gen", 20, 6.0, "euler")
-window.db.add_entry("models/b.safetensors", "cat", "bad", 512, 512, "111",
-                    "output/b.png", "sd-cli -p cat", 2.0, "img_gen", 12, 7.0, "dpm2")
-window.history_tab.refresh_table()
+seed_history()
 app.clipboard().setText("")
 window.history_tab.table.setCurrentCell(0, prompt_col)
 window.history_tab.copy_shortcut.activated.emit()
@@ -804,8 +765,7 @@ window.history_tab.copy_shortcut.activated.emit()
 check("Ctrl+C on the ID column copies nothing", app.clipboard().text() == "",
       app.clipboard().text())
 
-# selectRow adds to the selection in ExtendedSelection mode, so clearing first makes
-# it clear which row the key is meant to delete.
+# Full prose: docs/tests.md#history-keyboard-and-tab-jump
 window.history_tab.table.clearSelection()
 window.history_tab.table.selectRow(1)
 window.history_tab.delete_shortcut.activated.emit()
@@ -838,8 +798,7 @@ from PySide6.QtWidgets import QLabel
 
 canvas = window.inpaint_tab.canvas
 
-# The tool rows have to fit the pane: a row that needs more width than the pane has
-# squeezes the pills until their labels clip.
+# Full prose: docs/tests.md#inpaint-canvas
 window.notebook.setCurrentIndex(window.notebook.indexOf(window.inpaint_tab))
 app.processEvents()
 pane_right = window.notebook.mapTo(window, window.notebook.rect().topLeft()).x() + window.notebook.width()
@@ -1244,8 +1203,7 @@ check("the > pill is in the LoRA head",
       any(b.text() == ">" for b in window.generator_tab.findChildren(HoverButton)),
       str([b.text() for b in window.generator_tab.findChildren(HoverButton)]))
 gen_module.native_file = real_native_file
-# Loading a profile and adding a LoRA row write the state directly, not through a
-# form field, so the command preview is refreshed by hand to match.
+# Full prose: docs/tests.md#lora-picker
 window.refresh_command()
 
 # ---------- run lifecycle ----------
@@ -1266,8 +1224,7 @@ window.terminal_panel.clear()
 window.terminal_panel.append("nothing here\nusing seed 12345\n")
 check("seed read from cli output", window._extract_seed() == "12345", window._extract_seed())
 check("history recorded", window.db.count_all() == 1, str(window.db.count_all()))
-# The run's configured name is not on disk, so the newest output file is previewed,
-# the same fallback the Tk app uses.
+# Full prose: docs/tests.md#run-lifecycle
 check("output panel shows the newest output file", window.output_panel.path == new_png,
       str(window.output_panel.path))
 check("log pane has output", "using seed 12345" in window.terminal_panel.content(),
@@ -1314,8 +1271,7 @@ check("neither pane can be collapsed",
       not outer.isCollapsible(0) and not outer.isCollapsible(1))
 outer.setSizes([500, 760])
 app.processEvents()
-# The handle width is taken out of the requested sizes, so the left pane lands a
-# few pixels under 500.
+# Full prose: docs/tests.md#window-resize
 check("the panes can be resized by dragging",
       500 - outer.handleWidth() <= outer.sizes()[0] <= 500, str(outer.sizes()))
 check("the window itself is resizable",
@@ -1336,9 +1292,7 @@ from PySide6.QtWidgets import QMenu
 from qtui.theme import ACCENT, BORDER, TEXT_PRIMARY
 from qtui.widgets import AnimatedTabBar, HoverButton, mix
 
-# A tight processEvents loop advances a QPropertyAnimation only a few
-# milliseconds of its own clock, so the easing is checked by setting the
-# animation's time directly. In the running window the event loop drives it.
+# Full prose: docs/tests.md#hover-animation
 start = window.output_panel.btn_start
 check("start button is an animated pill", isinstance(start, HoverButton))
 start._move(1.0)
@@ -1371,7 +1325,8 @@ check("tab hover changes colours only", "border-bottom: none" in bar.styleSheet(
       bar.styleSheet()[:80])
 
 from PySide6.QtGui import QColor
-from qtui.widgets import Combo, DROP_WIDTH
+from qtui.theme import DROP_WIDTH
+from qtui.widgets import Combo
 
 combos = window.findChildren(Combo)
 check("every combo paints a drop-down arrow", len(combos) > 10, str(len(combos)))
@@ -1391,17 +1346,54 @@ menu.actions()[-1].trigger()
 check("dropdown reaches a clipped tab", window.notebook.currentIndex() == 5,
       str(window.notebook.currentIndex()))
 
+# ---------- GUI Scale ----------
+
+# Full prose: docs/tests.md#gui-scale
+from qtui.theme import SCALE_CHOICES, saved_scale, scale_label
+
+combo = window.output_panel.scale_combo
+labels = [combo.itemText(i) for i in range(combo.count())]
+factors = [combo.itemData(i) for i in range(combo.count())]
+check("the scale dropdown lists the factors",
+      labels == [label for factor, label in SCALE_CHOICES], str(labels))
+check("each label carries its factor",
+      factors == [factor for factor, label in SCALE_CHOICES], str(factors))
+check("the label is the factor", scale_label(2.0) == "2x" and scale_label(0.5) == "0.5x",
+      f'{scale_label(2.0)} {scale_label(0.5)}')
+
+combo.setCurrentIndex(combo.findData(2.0))
+check("picking a size saves the factor",
+      json.load(open(os.path.join(TMP, "settings.json"))).get("ui_scale") == 2.0,
+      str(json.load(open(os.path.join(TMP, "settings.json"))).get("ui_scale")))
+check("the saved factor reads back", saved_scale() == 2.0, str(saved_scale()))
+
+second = MainWindow()
+check("a new window shows the saved size",
+      second.output_panel.scale_combo.currentData() == 2.0,
+      str(second.output_panel.scale_combo.currentData()))
+check("the saved size is the one picked before",
+      second.output_panel.scale_combo.currentText() == "2x",
+      second.output_panel.scale_combo.currentText())
+second.close()
+
 # ---------- portability ----------
 
 sources = {}
 for name in sorted(os.listdir(os.path.join(SRC, "qtui"))):
     if name.endswith(".py"):
         sources[name] = open(os.path.join(SRC, "qtui", name)).read()
-joined = "\n".join(sources.values()) + open(os.path.join(os.path.dirname(SRC), "sd-gui.py")).read()
-banned = ["DISPLAY", "WAYLAND", "zenity", "gi.repository", "tkinter", "os.environ"]
-hits = [word for word in banned if word in joined]
+package = "\n".join(sources.values())
+entry = open(os.path.join(os.path.dirname(SRC), "sd-gui.py")).read()
+banned = ["DISPLAY", "WAYLAND", "zenity", "gi.repository", "tkinter"]
+# Full prose: docs/tests.md#portability
+hits = [word for word in banned if word in package + entry]
+if "os.environ" in package:
+    hits.append("os.environ")
 check("no display-server branches", not hits, str(hits))
-check("native dialogs only", "QFileDialog" in joined and "QFileDialog.getOpenFileName" in joined)
+check("the entry applies the saved scale",
+      "QT_SCALE_FACTOR" in entry and "saved_scale()" in entry,
+      f'factor={"QT_SCALE_FACTOR" in entry} scale={"saved_scale()" in entry}')
+check("native dialogs only", "QFileDialog" in package and "QFileDialog.getOpenFileName" in package)
 
 # ---------- quit confirmation ----------
 # Last, because closing the window stops the event loop the other checks run on.
@@ -1422,8 +1414,7 @@ passed = sum(1 for _, ok, _ in results if ok)
 failed = [(n, d) for n, ok, d in results if not ok]
 print(f"{passed}/{len(results)} checks passed")
 
-# Qt's QProcess notifier thread keeps the interpreter alive after the checks are
-# done, so a plain script end leaves a spinning process on the machine. Exit hard.
+# Full prose: docs/tests.md#report
 sys.stdout.flush()
 sys.stderr.flush()
 os._exit(0 if passed == len(results) else 1)

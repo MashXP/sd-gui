@@ -1,13 +1,8 @@
-"""QProcess wrapper for the sd-cli / sd-server run.
-
-Signals replace the Tk queue + after() polling: output lines and the finished
-run are delivered straight to the window on the Qt event loop.
-"""
+"""QProcess wrapper for the sd-cli / sd-server run."""
 
 import time
 
 from PySide6.QtCore import QObject, QProcess, Signal
-
 
 class ProcessRunner(QObject):
     """Runs one generation process at a time, merging stdout and stderr."""
@@ -36,8 +31,7 @@ class ProcessRunner(QObject):
             self.process.terminate()
 
     def kill(self):
-        """Kills the process and marks the run as over right away: on quit there is
-        no point waiting for the finished signal, the window is closing."""
+        """Kills the process and marks the run as over right away: on quit there is no point waiting for the finished signal, the window is closing."""
         self.process.kill()
         self.is_running = False
         self.start_time = None

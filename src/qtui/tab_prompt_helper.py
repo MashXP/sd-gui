@@ -8,27 +8,14 @@ from PySide6.QtWidgets import (
 
 from art_styles import ART_STYLES
 
-from .theme import ACCENT, BG_CARD, BG_INPUT, BORDER, TEXT_PRIMARY, TEXT_SECONDARY
-from .widgets import Combo, DROP_WIDTH, HoverButton
-
-# Chips wrap into rows that fit this width. The chip width is measured from the
-# text, so the rows re-flow at build time and never overflow the pane. PySide6 has
-# no built-in flow layout, and a custom QLayout subclass segfaults at shutdown, so
-# the wrap is done with plain row layouts. 420 is what is left inside the card once
-# the scroll bar and the card and scroll-area margins are taken off the pane.
-CHIP_WIDTH = 420
-# The Art Styles card is capped and scrolls: 77 styles wrap into 28 rows, and the
-# full list pushes every tag category off the screen. 3 rows (28 px chips + 2 gaps of
-# ROW_SPACING) is what stays on screen, and the rest scrolls inside the card.
-ART_SCROLL_HEIGHT = 96
-# The chip's padding (12px each side) and border, on top of the measured text.
-CHIP_PADDING = 34
-ROW_SPACING = 6
-
+from .theme import (
+    ACCENT, BG_CARD, BG_INPUT, BORDER, ART_SCROLL_HEIGHT, CHIP_FONT_SIZE, CHIP_PADDING, DROP_WIDTH,
+    CHIP_WIDTH, PANEL_MARGIN, ROW_SPACING, TEXT_PRIMARY, TEXT_SECONDARY, TITLE_FONT_SIZE,
+)
+from .widgets import Combo, HoverButton
 
 def chip_width(tag, metrics):
     return metrics.horizontalAdvance("+ " + tag) + CHIP_PADDING
-
 
 def build_chip_rows(tags, metrics):
     """Pack chips into rows whose total width fits CHIP_WIDTH."""
@@ -66,7 +53,6 @@ TAG_CATEGORIES = {
     ],
 }
 
-
 class ChipGrid(QWidget):
     """One card of chips that wrap into rows fitting the pane."""
 
@@ -78,20 +64,19 @@ class ChipGrid(QWidget):
         self.buttons = {}
         self.chip_scroll = None
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(8, 8, 8, 8)
-        layout.setSpacing(6)
+        layout.setContentsMargins(PANEL_MARGIN, PANEL_MARGIN, PANEL_MARGIN, PANEL_MARGIN)
+        layout.setSpacing(ROW_SPACING)
         title_label = QLabel(title)
-        title_label.setStyleSheet(f"color: {ACCENT}; font-size: 12pt; font-weight: bold;")
+        title_label.setStyleSheet(f"color: {ACCENT}; font-size: {TITLE_FONT_SIZE}pt; font-weight: bold;")
         layout.addWidget(title_label)
-        # The chips live in their own widget so the card can cap them: the title
-        # stays put while a capped card scrolls its chips.
+        # Full prose: docs/qtui.md#tab_prompt_helper
         chips = QWidget()
         chip_layout = QVBoxLayout(chips)
         chip_layout.setContentsMargins(0, 0, 0, 0)
         chip_layout.setSpacing(ROW_SPACING)
         # The chips render at 9pt, so the wrap is measured with that font.
         chip_font = QFont(self.font())
-        chip_font.setPointSize(9)
+        chip_font.setPointSize(CHIP_FONT_SIZE)
         metrics = QFontMetrics(chip_font)
         for row in build_chip_rows(tags, metrics):
             line = QHBoxLayout()
@@ -127,7 +112,6 @@ class ChipGrid(QWidget):
                 button.setText(f"+ {tag}")
                 button.set_colors(BG_INPUT, BG_CARD, BORDER, ACCENT, TEXT_PRIMARY, ACCENT)
 
-
 class PromptHelperTab(QWidget):
     def __init__(self, app):
         super().__init__()
@@ -153,9 +137,6 @@ class PromptHelperTab(QWidget):
         art_row = QHBoxLayout()
         art_row.addWidget(QLabel("Art Styles"))
         self.combo_art_style = Combo()
-        # The same box as the profile box: editable, so the popup is the compact
-        # scrolling list and typing filters it, with the minimum width to show the
-        # widest style name plus its arrow.
         self.combo_art_style.setEditable(True)
         style_names = ["None"] + [name for name, _, _ in ART_STYLES]
         metrics = QFontMetrics(self.combo_art_style.font())
@@ -164,8 +145,6 @@ class PromptHelperTab(QWidget):
         self.combo_art_style.addItems(style_names)
         self.combo_art_style.setCurrentText(self.state.art_style)
         self.combo_art_style.currentTextChanged.connect(self.on_art_style)
-        # Typing a fragment filters the list, and a fragment is not a style name, so
-        # the box snaps back to the chosen style when the typed text is not one of them.
         self.combo_art_style.lineEdit().editingFinished.connect(
             lambda: self.combo_art_style.setCurrentText(self.state.art_style)
             if self.combo_art_style.currentText() not in style_names else None)
@@ -190,9 +169,6 @@ class PromptHelperTab(QWidget):
         layout.addLayout(header)
         layout.addWidget(scroll)
         self.art_grid.set_selected(self.state.art_style)
-        # The Generator form's Art Style combo writes the same field, so the helper's
-        # combo and chips re-highlight when the style is picked there, as Tk's trace
-        # on var_art_style does.
         self.state.watch("art_style", self.sync_art_style)
 
     def sync_art_style(self):

@@ -8,9 +8,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- GUI Scale: a 0.5x / 1x / 2x / 3x combo in the Output tab's run controls, saved as `ui_scale` in `settings.json`, with the size applied at the next launch.
+- `docs/qtui.md` and `docs/tests.md` hold the app and test-suite prose; every code block that needs prose carries a one-line crumb naming its section.
 - Draggable prompt boxes with persisted heights, double-click reset, and multi-LoRA rows with per-row strengths.
 - Reference conditioning row lists for `-r`, `--ref-video`, `--ref-audio` and `--ref-video-audio`, with thumbnails and click-to-preview.
-- Native desktop file picker for every path field, with extension filters and pump-based Tk responsiveness.
+- Native file dialog for every path field, using Qt's `QFileDialog` with extension filters.
 - Hires Fix upscaler, target size, tile size and sigma fields; upscale-mode ESRGAN fields; ControlNet fields with the `controlnet=cpu` backend option.
 - Inpaint tab: brush/eraser tools, mask colour and opacity controls, and `--mask` emission.
 - Qt port: wheel zoom and Shift/Ctrl pan on the inpaint canvas, brush size slider, editable mask file name with a Save Mask button, and a compare view with a draggable divider.
@@ -23,6 +25,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `>` path picker pills are widened so the glyph is not clipped, and the inpaint tool row is split so every button keeps its text width.
 - `inpaint_mask.png`, the mask the inpaint canvas writes in the workspace, is gitignored.
 - Qt port: every picklist is built the same way as the Profiles box — an editable combo with its minimum width set to the widest entry, so the popup is the compact list with a scrollbar that types filter, instead of a block of padded rows filling the screen.
+- Every hardcoded layout number (margins, spacings, widths, heights, font sizes, spacers, canvas zoom steps) is a named constant in `src/qtui/theme.py`, imported by `widgets.py`, the tabs, and `main_window.py` instead of written inline.
+- The GUI Scale size is applied through `QT_SCALE_FACTOR`, written by `sd-gui.py` from `saved_scale()` before Qt is built, so a size pick saves and takes effect at the next launch; `src/qtui` never reads the environment.
+- Multi-line docstrings and comment runs moved out of the code into `docs/qtui.md` and `docs/tests.md`, leaving one-line docstrings and a crumb naming the doc section each block belongs to.
+
+### Removed
+- `src/runner.py` — the Tk app's `subprocess` runner; the Qt package uses `QProcess` in `src/qtui/runner.py`.
+- `src/ui/` — the Tk tab modules, left over after the Tkinter UI was removed.
+- The Tk-era layout constants nothing referenced (focus colour, the grid column tuples, reference and compare box widths, the extra font sizes, canvas scene and zoom numbers, spacers), and the unused theme imports in the tab modules.
+- The model-family size presets in `src/resolution.py` (`RESOLUTION_PRESETS`, `PRESET_LABELS`, `_PRESET_MAP`, `resolution_from_preset`) and `is_valid_resolution` — the size picklists type the sizes directly, and nothing validated a size.
+- `VIDEO_FILTER` and `FRAME_FILTER` — the reference video row browses a frame directory, so no file filter string was in use.
 
 ## [1.1.0] - 2026-07-30
 

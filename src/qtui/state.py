@@ -1,9 +1,4 @@
-"""Cross-platform application state for the Qt UI.
-
-Plain Python values instead of Tk StringVars: widgets read and write these
-attributes directly, so the command builder and profile code stay testable
-without a GUI.
-"""
+"""Cross-platform application state for the Qt UI."""
 
 import os
 import random
@@ -19,7 +14,6 @@ SERVER_PATH = os.path.expanduser("~/App/stable-diffusion.cpp/build/bin/sd-server
 
 # Paths used by the models directory scanner.
 MODEL_EXTS = (".safetensors", ".gguf", ".ckpt", ".bin")
-
 
 class AppState:
     """All user-editable settings plus the two row lists."""
