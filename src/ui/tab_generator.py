@@ -108,6 +108,12 @@ class GeneratorTab:
         self.var_hires_scale = app.var_hires_scale
         self.var_hires_denoise = app.var_hires_denoise
         self.var_hires_steps = app.var_hires_steps
+        self.var_hires_upscaler = app.var_hires_upscaler
+        self.var_hires_width = app.var_hires_width
+        self.var_hires_height = app.var_hires_height
+        self.var_hires_upscalers_dir = app.var_hires_upscalers_dir
+        self.var_hires_upscale_tile_size = app.var_hires_upscale_tile_size
+        self.var_hires_sigmas = app.var_hires_sigmas
         
         self.var_slg_scale = app.var_slg_scale
         self.var_skip_layers = app.var_skip_layers
@@ -233,7 +239,6 @@ class GeneratorTab:
         row += 1
         
         tk.Label(scroll_frame, text="Backend Execution", bg=self.bg_card, fg=self.text_secondary).grid(row=row, column=0, sticky='w', pady=6)
-        combo_backend = ttk.Combobox(scroll_frame, textvariable=self.var_backend, values=["llm=cpu", "llm=gpu", "cpu", "gpu"], state="readonly", style='TCombobox')
         combo_backend.grid(row=row, column=1, sticky='we', pady=6, padx=(10, 0))
         combo_backend.bind("<<ComboboxSelected>>", lambda e: self.update_cmd_preview())
         row += 1
@@ -646,6 +651,44 @@ class GeneratorTab:
         entry_hsteps.bind("<KeyRelease>", lambda e: self.update_cmd_preview())
         r_sub += 1
 
+        tk.Label(f_hires, text="Hires Upscaler", bg=self.bg_card, fg=self.text_secondary).grid(row=r_sub, column=0, sticky='w', pady=4)
+        entry_hupscaler = styles.create_custom_entry(f_hires, textvariable=self.var_hires_upscaler)
+        entry_hupscaler.grid(row=r_sub, column=1, sticky='we', pady=4, padx=(8, 0), ipady=3)
+        entry_hupscaler.bind("<KeyRelease>", lambda e: self.update_cmd_preview())
+        r_sub += 1
+
+        tk.Label(f_hires, text="Hires Width / Height", bg=self.bg_card, fg=self.text_secondary).grid(row=r_sub, column=0, sticky='w', pady=4)
+        hires_size_frame = tk.Frame(f_hires, bg=self.bg_card)
+        hires_size_frame.grid(row=r_sub, column=1, sticky='we', pady=4, padx=(8, 0))
+        entry_hwidth = styles.create_custom_entry(hires_size_frame, textvariable=self.var_hires_width, width=7)
+        entry_hwidth.pack(side=tk.LEFT, padx=(0, 8), ipady=3)
+        entry_hwidth.bind("<KeyRelease>", lambda e: self.update_cmd_preview())
+        entry_hheight = styles.create_custom_entry(hires_size_frame, textvariable=self.var_hires_height, width=7)
+        entry_hheight.pack(side=tk.LEFT, ipady=3)
+        entry_hheight.bind("<KeyRelease>", lambda e: self.update_cmd_preview())
+        r_sub += 1
+
+        tk.Label(f_hires, text="Hires Upscalers Dir", bg=self.bg_card, fg=self.text_secondary).grid(row=r_sub, column=0, sticky='w', pady=4)
+        upscalers_dir_frame = tk.Frame(f_hires, bg=self.bg_card)
+        upscalers_dir_frame.grid(row=r_sub, column=1, sticky='we', pady=4, padx=(8, 0))
+        entry_hupscalers_dir = styles.create_custom_entry(upscalers_dir_frame, textvariable=self.var_hires_upscalers_dir)
+        entry_hupscalers_dir.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 5), ipady=3)
+        entry_hupscalers_dir.bind("<KeyRelease>", lambda e: self.update_cmd_preview())
+        ttk.Button(upscalers_dir_frame, text=">", width=2, command=self.browse_hires_upscalers_dir).pack(side=tk.LEFT)
+        r_sub += 1
+
+        tk.Label(f_hires, text="Hires Upscale Tile Size", bg=self.bg_card, fg=self.text_secondary).grid(row=r_sub, column=0, sticky='w', pady=4)
+        entry_htile = styles.create_custom_entry(f_hires, textvariable=self.var_hires_upscale_tile_size, width=10)
+        entry_htile.grid(row=r_sub, column=1, sticky='w', pady=4, padx=(8, 0), ipady=3)
+        entry_htile.bind("<KeyRelease>", lambda e: self.update_cmd_preview())
+        r_sub += 1
+
+        tk.Label(f_hires, text="Hires Sigmas", bg=self.bg_card, fg=self.text_secondary).grid(row=r_sub, column=0, sticky='w', pady=4)
+        entry_hsigmas = styles.create_custom_entry(f_hires, textvariable=self.var_hires_sigmas)
+        entry_hsigmas.grid(row=r_sub, column=1, sticky='we', pady=4, padx=(8, 0), ipady=3)
+        entry_hsigmas.bind("<KeyRelease>", lambda e: self.update_cmd_preview())
+        r_sub += 1
+
         # 5. Section: VAE & Performance Flags
         c_vae = CollapsibleFrame(scroll_frame, title="VAE & Performance Flags", bg_card=self.bg_card, accent_blue=self.accent_blue, text_primary=self.text_primary, expanded=False, on_toggle=self.update_scrollregion)
         c_vae.grid(row=row, column=0, columnspan=2, sticky='we', pady=(4, 2))
@@ -1024,6 +1067,12 @@ class GeneratorTab:
             if filename.startswith(self.app.WORKSPACE_DIR):
                 filename = os.path.relpath(filename, self.app.WORKSPACE_DIR)
             self.var_vae.set(filename)
+    def browse_hires_upscalers_dir(self):
+        directory = file_picker.pick_directory(title="Select Hires Upscalers Directory")
+        if directory:
+            if directory.startswith(self.app.WORKSPACE_DIR):
+                directory = os.path.relpath(directory, self.app.WORKSPACE_DIR)
+            self.var_hires_upscalers_dir.set(directory)
             self.update_cmd_preview()
 
     def browse_init_image(self):

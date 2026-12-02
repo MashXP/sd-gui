@@ -131,6 +131,13 @@ class DesktopManager:
         self.var_hires_scale = tk.StringVar(value="")
         self.var_hires_denoise = tk.StringVar(value="")
         self.var_hires_steps = tk.StringVar(value="")
+        self.var_hires_upscaler = tk.StringVar(value="")
+        self.var_hires_width = tk.StringVar(value="")
+        self.var_hires_height = tk.StringVar(value="")
+        self.var_hires_upscalers_dir = tk.StringVar(value="")
+        self.var_hires_upscale_tile_size = tk.StringVar(value="")
+        self.var_hires_sigmas = tk.StringVar(value="")
+
         
         # Advanced SLG & Tiling & LoRA variables
         self.var_slg_scale = tk.StringVar(value="")
@@ -443,6 +450,19 @@ class DesktopManager:
             hsteps = self.var_hires_steps.get().strip()
             if hsteps:
                 cmd += ["--hires-steps", hsteps]
+
+            for flag, var in [
+                ("--hires-upscaler", self.var_hires_upscaler),
+                ("--hires-width", self.var_hires_width),
+                ("--hires-height", self.var_hires_height),
+                ("--hires-upscalers-dir", self.var_hires_upscalers_dir),
+                ("--hires-upscale-tile-size", self.var_hires_upscale_tile_size),
+                ("--hires-sigmas", self.var_hires_sigmas),
+            ]:
+                value = var.get().strip()
+                if value:
+                    cmd += [flag, value]
+
             
         slg = self.var_slg_scale.get().strip()
         if slg:
@@ -586,6 +606,12 @@ class DesktopManager:
         if "HIRES_SCALE" in config: self.var_hires_scale.set(config["HIRES_SCALE"])
         if "HIRES_DENOISING_STRENGTH" in config: self.var_hires_denoise.set(config["HIRES_DENOISING_STRENGTH"])
         if "HIRES_STEPS" in config: self.var_hires_steps.set(config["HIRES_STEPS"])
+        if "HIRES_UPSCALER" in config: self.var_hires_upscaler.set(config["HIRES_UPSCALER"])
+        if "HIRES_WIDTH" in config: self.var_hires_width.set(config["HIRES_WIDTH"])
+        if "HIRES_HEIGHT" in config: self.var_hires_height.set(config["HIRES_HEIGHT"])
+        if "HIRES_UPSCALERS_DIR" in config: self.var_hires_upscalers_dir.set(config["HIRES_UPSCALERS_DIR"])
+        if "HIRES_UPSCALE_TILE_SIZE" in config: self.var_hires_upscale_tile_size.set(config["HIRES_UPSCALE_TILE_SIZE"])
+        if "HIRES_SIGMAS" in config: self.var_hires_sigmas.set(config["HIRES_SIGMAS"])
         
         if "SLG_SCALE" in config: self.var_slg_scale.set(config["SLG_SCALE"])
         if "SKIP_LAYERS" in config: self.var_skip_layers.set(config["SKIP_LAYERS"])
@@ -682,6 +708,12 @@ class DesktopManager:
             "HIRES_SCALE": self.var_hires_scale.get().strip(),
             "HIRES_DENOISING_STRENGTH": self.var_hires_denoise.get().strip(),
             "HIRES_STEPS": self.var_hires_steps.get().strip(),
+            "HIRES_UPSCALER": self.var_hires_upscaler.get().strip(),
+            "HIRES_WIDTH": self.var_hires_width.get().strip(),
+            "HIRES_HEIGHT": self.var_hires_height.get().strip(),
+            "HIRES_UPSCALERS_DIR": self.var_hires_upscalers_dir.get().strip(),
+            "HIRES_UPSCALE_TILE_SIZE": self.var_hires_upscale_tile_size.get().strip(),
+            "HIRES_SIGMAS": self.var_hires_sigmas.get().strip(),
             "SLG_SCALE": self.var_slg_scale.get().strip(),
             "SKIP_LAYERS": self.var_skip_layers.get().strip(),
             "VAE_TILE_SIZE": self.var_vae_tile_size.get().strip(),
