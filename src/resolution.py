@@ -87,6 +87,25 @@ def resolution_from_preset(preset_label):
     return _PRESET_MAP[preset_label]
 
 
+def scale_to_megapixels(width, height, megapixels, multiple=8):
+    """Scales a width/height pair to a pixel budget, keeping the ratio it already has.
+
+    The megapixel buttons use this when the aspect ratio is Custom: the size follows
+    the budget the user stepped to, so the buttons change the image size instead of
+    only the number in the Megapixels box.
+    """
+    try:
+        w = float(width)
+        h = float(height)
+        target = float(megapixels)
+    except (TypeError, ValueError):
+        raise ValueError("width, height and megapixels must be numbers")
+    if w <= 0 or h <= 0 or target <= 0:
+        raise ValueError("size and budget must be positive")
+    factor = math.sqrt((target * 1024 * 1024) / (w * h))
+    return round_to_multiple(w * factor, multiple), round_to_multiple(h * factor, multiple)
+
+
 def megapixels_of(width, height):
     """Actual megapixels of a width/height pair, for the readout."""
     try:

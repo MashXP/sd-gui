@@ -1,0 +1,766 @@
+"""Generator page: profiles, every parameter section, and the live command."""
+
+import os
+
+from PySide6.QtCore import QSignalBlocker, Qt, QSize
+from PySide6.QtGui import QPixmap
+from PySide6.QtWidgets import (
+    QAbstractItemView, QCheckBox, QDialog, QFileDialog, QFormLayout, QGridLayout,
+    QHBoxLayout, QLabel, QLineEdit, QMessageBox, QPlainTextEdit,
+    QScrollArea, QVBoxLayout, QWidget,
+)
+
+import resolution
+from art_styles import ART_STYLES
+
+from .command import build_command
+from .state import WORKSPACE_DIR
+from .widgets import (
+    AUDIO_FILTER, FIELD_WIDTH, IMAGE_FILTER, LABEL2_WIDTH, LORA_FILTER, MODEL_FILTER,
+    UPSCALE_FILTER, VIDEO_FILTER, ICON_WIDTH, LABEL_WIDTH, Combo, Form, HoverButton,
+    Section, fill_column, fill_path, native_directory, native_file, pair_field,
+    path_inner, set_path_text,
+)
+
+REF_KINDS = {
+    "image": ("Reference Image (-r)", IMAGE_FILTER, False),
+    "video": ("Reference Video Frames", None, True),
+    "audio": ("Reference Audio", AUDIO_FILTER, False),
+    "video_audio": ("Reference Video Audio", AUDIO_FILTER, False),
+}
+THUMB = 48
+# The megapixel budget the +/- buttons step through, as in the Tk app.
+MP_MIN = 0.1
+MP_MAX = 16.0
+
+
+class ThumbLabel(QLabel):
+    """A fixed preview cell; a click opens the image in its own window."""
+
+    def __init__(self, path_getter, fallback="?"):
+        super().__init__(fallback)
+        self.setFixedSize(THUMB, THUMB)
+        self.setAlignment(Qt.AlignCenter)
+        self.setStyleSheet("border: 1px solid #374151; background: #0b1220;")
+        self.path_getter = path_getter
+        self.mousePressEvent = self.open_preview
+
+    def set_path(self, path):
+        full = os.path.join(WORKSPACE_DIR, path) if path and not os.path.isabs(path) else path
+        if not full or not os.path.isfile(full):
+            self.setPixmap(QPixmap())
+            self.setText("?" if path else "")
+            return
+        pix = QPixmap(full)
+        if pix.isNull():
+            self.setPixmap(QPixmap())
+            self.setText("?")
+            return
+        self.setText("")
+        self.setPixmap(pix.scaled(THUMB, THUMB, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+
+    def open_preview(self, event):
+        path = self.path_getter()
+        full = os.path.join(WORKSPACE_DIR, path) if path and not os.path.isabs(path) else path
+        if not full or not os.path.isfile(full):
+            return
+        pix = QPixmap(full)
+        if pix.isNull():
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle(os.path.basename(full))
+        label = QLabel(dialog)
+        label.setPixmap(pix.scaled(400, 400, Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        dialog.resize(label.pixmap().size() + QSize(20, 40))
+        dialog.exec()
+
+
+class GeneratorTab(QWidget):
+    def __init__(self, app):
+        super().__init__()
+        self.app = app
+        self.state = app.state
+        self.form = Form(self.state, app.refresh_command)
+        self.sections = {}
+        self.lora_container = None
+        self.lora_combos = []
+        self.preview_thumbs = []
+        self.ref_containers = {}
+        self.prompt_edit = QPlainTextEdit()
+        self.neg_edit = QPlainTextEdit()
+        self.profile_combo = Combo()
+        self.save_name = QLineEdit()
+        self.server_widgets = []
+        self.cli_widgets = []
+        self.readout = QLabel()
+        self.build_ui()
+
+    # ---------- construction helpers ----------
+
+    def field_label(self, text):
+        """A form label in the shared label column, so fields line up."""
+        name = QLabel(text)
+        name.setFixedWidth(LABEL_WIDTH)
+        return name
+
+    def add_row(self, layout, label, widget, extra=None):
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(self.field_label(label))
+        row.addWidget(widget)
+        if extra is not None:
+            row.addWidget(extra)
+        # The field keeps its width and the trailing stretch absorbs the rest, so
+        # the box sits right after the label.
+        row.addStretch(1)
+        layout.addLayout(row)
+        return row
+
+    def section(self, title):
+        section = Section(title)
+        self.sections[title] = section
+        return section
+
+    def build_ui(self):
+        # The form column's minimum is the widest form row plus the scroll bar; the
+        # run controls live on the Output tab, so the tab is the form alone.
+        left = self.build_left()
+        left.setMinimumWidth(432)
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(8, 8, 8, 8)
+        layout.addWidget(left)
+
+    def build_left(self):
+        left = QWidget()
+        layout = QVBoxLayout(left)
+        layout.setContentsMargins(4, 4, 4, 4)
+        header = QHBoxLayout()
+        header.addWidget(QLabel("Profiles"))
+        header.addStretch(1)
+        reload_btn = HoverButton("Reload")
+        reload_btn.clicked.connect(self.app.reload_workspace)
+        header.addWidget(reload_btn)
+        layout.addLayout(header)
+
+        profile_row = QHBoxLayout()
+        self.profile_combo.setEditable(False)
+        self.profile_combo.currentTextChanged.connect(self.app.on_profile_selected)
+        profile_row.addWidget(self.profile_combo)
+        self.save_name.setPlaceholderText("profile name")
+        profile_row.addWidget(self.save_name)
+        for text, slot in (("Save", self.app.save_profile), ("Rename", self.app.rename_profile),
+                           ("Delete", self.app.delete_profile)):
+            button = HoverButton(text)
+            button.clicked.connect(slot)
+            profile_row.addWidget(button)
+        layout.addLayout(profile_row)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        form_widget = QWidget()
+        form = QVBoxLayout(form_widget)
+        form.setContentsMargins(4, 4, 4, 4)
+        form.setSpacing(6)
+        self.build_form(form)
+        scroll.setWidget(form_widget)
+        layout.addWidget(scroll)
+        return left
+
+    def build_form(self, form):
+        base = self.section("Base Generation")
+        base.setChecked(True)
+        base.add(self.field_row("Binary Mode", self.form.combo("binary", ["sd-cli", "sd-server"], editable=False)))
+        base.add(self.field_row("Generation Mode", self.form.combo("mode", ["img_gen", "adetailer", "vid_gen", "convert", "upscale", "metadata"], editable=False)))
+        base.add(self.field_row("Backend Execution", self.form.combo("backend", ["llm=cpu", "llm=gpu", "cpu", "gpu", "llm=cpu,controlnet=cpu"], editable=False)))
+        base.add(self.field_row("Art Style", self.form.combo("art_style", ["None"] + [n for n, _, _ in ART_STYLES], editable=False)))
+        # Every model box is a dropdown over the scanned models, so the user picks a
+        # file from the workspace scan and can still type a path.
+        for label, attr, title, pattern in (
+            ("Diffusion Model", "model", "Select Diffusion Model", MODEL_FILTER),
+            ("Text Encoder (T5XXL)", "t5xxl", "Select T5XXL Text Encoder", MODEL_FILTER),
+            ("Text Encoder (LLM)", "llm", "Select LLM Text Encoder", MODEL_FILTER),
+            ("VAE Decoder", "vae", "Select VAE Decoder", MODEL_FILTER),
+            ("LLM Vision Tower", "llm_vision", "Select LLM Vision Tower", MODEL_FILTER),
+            ("Audio VAE Decoder", "audio_vae", "Select Audio VAE Decoder", MODEL_FILTER),
+        ):
+            base.add(self.path_row(label, attr, title, pattern,
+                                   values=lambda: self.state.scanned_models))
+        form.addWidget(base)
+
+        prompt_section = self.section("Prompts")
+        prompt_section.setChecked(True)
+        self.prompt_edit.setPlainText(self.state.prompt)
+        self.prompt_edit.setFixedHeight(90)
+        self.prompt_edit.textChanged.connect(self.on_prompt_changed)
+        prompt_section.add(QLabel("Prompt"))
+        prompt_section.add(self.prompt_edit)
+        self.neg_edit.setPlainText(self.state.neg_prompt)
+        self.neg_edit.setFixedHeight(70)
+        self.neg_edit.textChanged.connect(self.on_prompt_changed)
+        prompt_section.add(QLabel("Negative Prompt"))
+        prompt_section.add(self.neg_edit)
+        form.addWidget(prompt_section)
+
+        params = self.section("Resolution & Sampling")
+        params.setChecked(True)
+        width_combo = self.form.combo("width", ["384", "512", "704", "768", "832", "896", "1024"])
+        height_combo = self.form.combo("height", ["384", "480", "512", "704", "768", "896", "1024"])
+        # The size readout follows the boxes as the user picks or types a size.
+        width_combo.currentTextChanged.connect(self.update_readout)
+        height_combo.currentTextChanged.connect(self.update_readout)
+        params.add(self.two_fields("Width", width_combo, "Height", height_combo))
+        # Picking an aspect ratio recomputes W and H from the megapixel budget, as Tk's
+        # combo does; "Custom" leaves a manually typed size alone.
+        aspect_combo = self.form.combo("aspect_ratio", resolution.ASPECT_RATIO_LABELS, editable=False)
+        aspect_combo.currentTextChanged.connect(lambda text: self.on_resolution_change())
+        params.add(self.field_row("Aspect Ratio", aspect_combo))
+        mp_row = QHBoxLayout()
+        mp_row.setContentsMargins(0, 0, 0, 0)
+        mp_row.setSpacing(6)
+        mp_row.addWidget(self.field_label("Megapixels"))
+        mp_edit = self.form.line("megapixels", width=70)
+        mp_edit.textChanged.connect(self.on_resolution_change)
+        mp_row.addWidget(mp_edit)
+        for text, step in (("-", -0.1), ("+", 0.1)):
+            button = HoverButton(text)
+            button.setFixedWidth(ICON_WIDTH)
+            button.setToolTip(f"{'Decrease' if step < 0 else 'Increase'} megapixels by 0.1")
+            button.clicked.connect(lambda _, s=step: self.step_megapixels(s))
+            mp_row.addWidget(button)
+        mp_row.addWidget(QLabel("MP"))
+        mult_edit = self.form.line("res_multiple", width=60)
+        mult_edit.textChanged.connect(self.on_resolution_change)
+        mp_row.addWidget(mult_edit)
+        mp_row.addWidget(QLabel("/ step"))
+        # The readout sits at the right edge of the row, as in Tk's packed row.
+        mp_row.addStretch(1)
+        mp_row.addWidget(self.readout)
+        params.add_layout(mp_row)
+        params.add(self.two_fields("Steps", self.form.line("steps", width=70),
+                                   "CFG", self.form.line("cfg", width=70)))
+        seed_row = QHBoxLayout()
+        seed_row.setContentsMargins(0, 0, 0, 0)
+        seed_row.setSpacing(6)
+        seed_row.addWidget(self.field_label("Seed"))
+        # The minimum is the field column width, so the seed box starts at the same x
+        # as every paired row; it hugs its text, so Random sits right after it, as in Tk.
+        seed_row.addWidget(self.form.line("seed", width=FIELD_WIDTH))
+        seed_check = self.form.check("random_seed", "Random")
+        # Checking Random re-rolls the box right away, so the value shown is the one
+        # the next run uses; unchecking locks the current seed.
+        seed_check.toggled.connect(lambda on: self.app.roll_seed() if on else None)
+        seed_row.addWidget(seed_check)
+        seed_row.addStretch(1)
+        params.add_layout(seed_row)
+        params.add(self.two_fields("Max VRAM", self.form.line("max_vram", width=80),
+                                   "Batch", self.form.line("batch_count", width=60)))
+        output_row = self.path_row("Output Filename", "output", "Select Output", IMAGE_FILTER)
+        params.add(output_row)
+        self.cli_widgets.append(output_row)
+        listen_row = self.two_fields("Listen IP", self.form.line("listen_ip", width=120),
+                                     "Port", self.form.line("listen_port", width=70))
+        params.add(listen_row)
+        self.server_widgets.append(listen_row)
+        form.addWidget(params)
+
+        sample = self.section("Sample & Steps")
+        self.combo_sampler = self.form.combo("sampler", self.app.capabilities["sampling_methods"], editable=False)
+        self.combo_scheduler = self.form.combo("scheduler", [""] + self.app.capabilities["schedulers"], editable=False)
+        sample.add(self.field_row("Sampling Method", self.combo_sampler))
+        sample.add(self.field_row("Scheduler", self.combo_scheduler))
+        vid = QWidget()
+        vid_row = QHBoxLayout(vid)
+        vid_row.setContentsMargins(0, 0, 0, 0)
+        vid_row.setSpacing(6)
+        vid_fields = {}
+        for label, attr in (("Flow", "flow_shift"), ("Sec", "video_seconds"), ("Frames", "video_frames"), ("FPS", "fps")):
+            edit = self.form.line(attr, width=70)
+            vid_fields[attr] = edit
+            vid_row.addWidget(QLabel(label))
+            vid_row.addWidget(edit)
+        # Seconds, frames and FPS are one calculation: typing any of them fills the
+        # others, so the entries never have to be updated by hand.
+        vid_fields["video_seconds"].textChanged.connect(self.on_video_seconds_change)
+        vid_fields["video_frames"].textChanged.connect(self.on_video_frames_change)
+        vid_fields["fps"].textChanged.connect(self.on_fps_change)
+        vid_row.addStretch(1)
+        sample.add(vid)
+        form.addWidget(sample)
+
+        guide = self.section("Guidance & SLG")
+        guide.add(self.field_row("Distilled Guidance", self.form.line("guidance", width=90), fill=False))
+        # Tk's row is scale and skip layers side by side, and --skip-layers is built
+        # from state.skip_layers, so the box has to be on the form.
+        guide.add(self.two_fields("SLG Scale", self.form.line("slg_scale", width=70),
+                                  "Skip Layers", self.form.line("skip_layers", width=70)))
+        form.addWidget(guide)
+
+        lora = self.section("LoRA Configuration")
+        top = QHBoxLayout()
+        top.addWidget(self.form.check("lora_enabled", "Enable LoRA"))
+        top.addWidget(QLabel("Multiplier"))
+        top.addWidget(self.form.line("lora_strength", width=70))
+        top.addStretch(1)
+        lora.add_layout(top)
+        lora.add(self.field_row("Apply Mode", self.form.combo("lora_apply_mode", ["", "auto", "immediately", "at_runtime"], editable=False)))
+        # One empty row is ready from the start, so a LoRA can be typed straight in;
+        # the small + adds more rows. The tooltip says what the icon does.
+        self.lora_container = QVBoxLayout()
+        holder = QWidget()
+        holder.setLayout(self.lora_container)
+        lora.add(holder)
+        add = HoverButton("+")
+        add.setFixedWidth(ICON_WIDTH)
+        add.setToolTip("Add a LoRA row")
+        add.clicked.connect(self.add_lora_row)
+        tail = QHBoxLayout()
+        tail.addWidget(add)
+        tail.addStretch(1)
+        lora.add_layout(tail)
+        self.add_lora_row()
+        form.addWidget(lora)
+
+        hires = self.section("Image-to-Image & Highres Fix")
+        hires.add(self.path_row("Input Image (-i)", "init_img", "Select Input Image for img2img", IMAGE_FILTER, preview=True))
+        hires.add(self.path_row("End Image (--end-img)", "end_img", "Select End Frame Image for FL2VA", IMAGE_FILTER, preview=True))
+        top = QHBoxLayout()
+        top.setContentsMargins(0, 0, 0, 0)
+        top.addWidget(QLabel("Denoise / Hires Fix"))
+        top.addWidget(self.form.line("strength", width=70))
+        top.addWidget(self.form.check("hires", "Enable Hires Fix"))
+        top.addStretch(1)
+        hires.add_layout(top)
+        hires.add(self.two_fields("Hires Scale", self.form.line("hires_scale", width=70),
+                                  "Denoise", self.form.line("hires_denoise", width=70)))
+        hires.add(self.field_row("Hires Steps", self.form.line("hires_steps", width=90), fill=False))
+        hires.add(self.field_row("Hires Upscaler", self.form.line("hires_upscaler")))
+        hires.add(self.two_fields("Hires Width", self.form.line("hires_width", width=70),
+                                  "Height", self.form.line("hires_height", width=70)))
+        hires.add(self.path_row("Hires Upscalers Dir", "hires_upscalers_dir", "Select Hires Upscalers Directory", directory=True))
+        hires.add(self.field_row("Hires Tile Size", self.form.line("hires_upscale_tile_size", width=90), fill=False))
+        hires.add(self.field_row("Hires Sigmas", self.form.line("hires_sigmas")))
+        form.addWidget(hires)
+
+        upscale = self.section("Upscale")
+        upscale.add(self.path_row("Upscale Model", "upscale_model", "Select ESRGAN Upscale Model", UPSCALE_FILTER))
+        upscale.add(self.two_fields("Upscale Repeats", self.form.line("upscale_repeats", width=80),
+                                    "Tile Size", self.form.line("upscale_tile_size", width=90)))
+        form.addWidget(upscale)
+
+        control = self.section("ControlNet")
+        control.add(self.path_row("Control Net Model", "control_net", "Select Control Net Model", MODEL_FILTER))
+        control.add(self.path_row("Control Image", "control_image", "Select Control Image", IMAGE_FILTER))
+        control.add(self.field_row("Control Strength", self.form.line("control_strength", width=80), fill=False))
+        control.add(self.path_row("Control Video Frames", "control_video", "Select Control Video Frames", directory=True))
+        form.addWidget(control)
+
+        vae = self.section("VAE & Performance Flags")
+        vae.add(self.field_row("VAE Tile Size", self.form.line("vae_tile_size", width=90)))
+        for attr, text in (("vae_tiling", "VAE Tiling"), ("vae_conv_direct", "VAE Conv Direct"),
+                           ("offload", "Offload to CPU"), ("fa", "Diffusion FA"),
+                           ("circular", "Circular Padding"), ("disable_metadata", "Disable Metadata")):
+            vae.add(self.form.check(attr, text))
+        form.addWidget(vae)
+
+        refs = self.section("Reference Conditioning (Ref2VA)")
+        for kind, (label, pattern, directory) in REF_KINDS.items():
+            # Label and a small + on one line: the + shows what it does on hover.
+            head = QHBoxLayout()
+            head.setContentsMargins(0, 0, 0, 0)
+            head.addWidget(QLabel(label))
+            add = HoverButton("+")
+            add.setFixedWidth(ICON_WIDTH)
+            add.setToolTip(f"Add a {label} row")
+            add.clicked.connect(lambda _, k=kind: self.add_ref_row(k))
+            head.addWidget(add)
+            head.addStretch(1)
+            holder = QVBoxLayout()
+            container = QWidget()
+            container.setLayout(holder)
+            self.ref_containers[kind] = holder
+            refs.add_layout(head)
+            refs.add(container)
+            # One empty row is there from the start, so a path can be typed in
+            # without pressing anything.
+            self.add_ref_row(kind)
+        form.addWidget(refs)
+
+        cache = self.section("Cache Settings")
+        self.combo_cache = self.form.combo("cache", ["none"] + self.app.capabilities["cache_modes"], editable=False)
+        cache.add(self.field_row("Cache Mode", self.combo_cache))
+        cache.add(self.field_row("Cache Options", self.form.line("cache_option")))
+        form.addWidget(cache)
+
+        advanced = self.section("Advanced & Extra Flags")
+        advanced.add(self.path_row("Extra CLI Flags", "extra_flags", "Select Extra Flags File", "*.*", no_button=True))
+        form.addWidget(advanced)
+
+    def two_fields(self, label1, widget1, label2, widget2):
+        """Two boxes on one row, each right next to its label.
+
+        The label column and the two field columns have one width for every row, so
+        the first box and the second box start at the same x across the whole form.
+        The spare space goes to the end of the row, so a pair stays packed together
+        like the Tk row of small entries.
+        """
+        holder = QWidget()
+        grid = QGridLayout()
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setSpacing(6)
+        grid.addWidget(self.field_label(label1), 0, 0)
+        grid.addWidget(pair_field(widget1), 0, 1)
+        grid.addWidget(self.pair_label(label2), 0, 2)
+        if widget2 is not None:
+            grid.addWidget(pair_field(widget2), 0, 3)
+        grid.setColumnMinimumWidth(0, LABEL_WIDTH)
+        grid.setColumnMinimumWidth(1, FIELD_WIDTH)
+        grid.setColumnMinimumWidth(2, LABEL2_WIDTH)
+        grid.setColumnMinimumWidth(3, FIELD_WIDTH)
+        grid.setColumnStretch(4, 1)
+        holder.setLayout(grid)
+        return holder
+
+    def pair_label(self, text):
+        """The label in front of the second box, one width for every row."""
+        name = QLabel(text)
+        name.setFixedWidth(LABEL2_WIDTH)
+        return name
+
+    def field_row(self, label, widget, fill=True, extra=None):
+        """One field after its label, the way Tk's sticky column fills the row.
+
+        Used where the field is longer than a paired column: the picklists (binary,
+        mode, backend, art style, sampler, scheduler, cache, apply mode, aspect ratio)
+        and the long text values. The box starts at the same x as every other field
+        and takes the rest of the row, so its widest entry stays readable. fill=False
+        keeps a small value box hugging its text, the way Tk's sticky 'w' rows do.
+        """
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(6)
+        row.addWidget(self.field_label(label))
+        if fill:
+            fill_column(widget)
+            row.addWidget(widget, 1)
+        else:
+            row.addWidget(widget)
+            row.addStretch(1)
+        if extra is not None:
+            row.addWidget(extra)
+        holder = QWidget()
+        holder.setLayout(row)
+        return holder
+
+    def path_row(self, label, attr, title, pattern="*.*", directory=False, preview=False,
+                 no_button=False, values=None):
+        if no_button:
+            widget = self.form.line(attr, fill=True, bind=False)
+            # Bound as a path field, so sync() keeps the box filling the row instead
+            # of shrinking it to the text like a value field.
+            self.form.bindings.append((widget, attr, "path"))
+        else:
+            widget = self.form.path(attr, title, pattern, directory, self, values)
+        row = QHBoxLayout()
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(6)
+        row.addWidget(self.field_label(label))
+        if preview:
+            thumb = ThumbLabel(lambda a=attr: getattr(self.state, a))
+            thumb.set_path(getattr(self.state, attr))
+            inner = path_inner(widget)
+            if inner:
+                inner.textChanged.connect(lambda text, t=thumb: t.set_path(text))
+            # Registered so a profile restore refreshes the thumbnail: sync() blocks
+            # the text signal, so the live connection does not fire there.
+            self.preview_thumbs.append((attr, thumb))
+            row.addWidget(thumb)
+        row.addWidget(widget, 1)
+        holder = QWidget()
+        holder.setLayout(row)
+        return holder
+
+    # ---------- state <-> widgets ----------
+
+    def set_profiles(self, names):
+        """Refills the profile list without triggering a profile load."""
+        blocker = QSignalBlocker(self.profile_combo)
+        self.profile_combo.clear()
+        self.profile_combo.addItems([""] + list(names))
+        self.profile_combo.setCurrentText(self.state.profile_name or "")
+
+    def update_option_lists(self, capabilities):
+        """Repopulates sampler, scheduler and cache lists from sd-cli --help."""
+        lists = ((self.combo_sampler, capabilities["sampling_methods"]),
+                 (self.combo_scheduler, [""] + capabilities["schedulers"]),
+                 (self.combo_cache, ["none"] + capabilities["cache_modes"]))
+        for combo, values in lists:
+            current = combo.currentText()
+            with QSignalBlocker(combo):
+                combo.clear()
+                combo.addItems([str(v) for v in values])
+                if current:
+                    combo.setCurrentText(current)
+
+    def refresh_paths(self):
+        """Re-seeds every scanned dropdown after a workspace rescan: the model boxes,
+        the reference boxes, and each LoRA row's list, keeping the text in each box."""
+        self.form.refresh_paths()
+        for combo in self.lora_combos:
+            current = combo.currentText()
+            with QSignalBlocker(combo):
+                combo.clear()
+                combo.addItems(["lora"] + self.state.scanned_loras)
+                combo.setCurrentText(current)
+
+    def on_prompt_changed(self):
+        self.state.prompt = self.prompt_edit.toPlainText()
+        self.state.neg_prompt = self.neg_edit.toPlainText()
+        self.app.refresh_command()
+
+    def res_multiple(self):
+        """The latent multiple the sizes are rounded to, clamped like the Tk app."""
+        try:
+            multiple = int(float(self.state.res_multiple.strip() or 8))
+        except (ValueError, TypeError):
+            multiple = 8
+        return max(1, multiple)
+
+    def step_megapixels(self, step):
+        """Nudges the megapixel budget by one step and applies it to the size.
+
+        A preset aspect ratio recomputes W/H from that ratio. Custom keeps the ratio
+        the current size has, so the buttons move the image size in every mode.
+        """
+        try:
+            current = float(self.state.megapixels)
+        except (TypeError, ValueError):
+            current = MP_MIN
+        stepped = max(MP_MIN, min(MP_MAX, round(current + step, 2)))
+        self.state.megapixels = f"{stepped:.1f}"
+        label = self.state.aspect_ratio
+        if label == resolution.CUSTOM or not label:
+            try:
+                width, height = resolution.scale_to_megapixels(self.state.width, self.state.height,
+                                                               self.state.megapixels, self.res_multiple())
+            except ValueError:
+                self.update_readout()
+                self.app.refresh_command()
+                return
+            self.state.width, self.state.height = str(width), str(height)
+            self.update_readout()
+            self.form.sync()
+            self.app.refresh_command()
+        else:
+            self.on_resolution_change()
+
+    def update_readout(self):
+        """Shows the size and the megapixels it produces, so the readout follows
+        every size field as it changes."""
+        mp = resolution.megapixels_of(self.state.width, self.state.height)
+        self.readout.setText(f"{self.state.width}x{self.state.height}" if mp <= 0
+                             else f"{self.state.width}x{self.state.height} = {mp:.2f} MP")
+
+    def on_resolution_change(self):
+        """Recomputes width/height from the aspect ratio and megapixel budget.
+
+        "Custom" is a no-op, so a manually typed size is never silently overwritten.
+        """
+        label = self.state.aspect_ratio
+        if label == resolution.CUSTOM or not label:
+            self.update_readout()
+            self.app.refresh_command()
+            return
+        try:
+            width, height = resolution.resolution_from_megapixels(
+                label, self.state.megapixels.strip() or "1.0", self.res_multiple())
+        except ValueError:
+            return
+        self.state.width, self.state.height = str(width), str(height)
+        # Readout last, so it reflects the dimensions just written above.
+        self.update_readout()
+        self.form.sync()
+        self.app.refresh_command()
+
+    def on_video_seconds_change(self):
+        """Typing Seconds writes Frames (seconds x fps), as the Tk app does."""
+        try:
+            seconds = self.state.video_seconds.strip()
+            fps = float(self.state.fps.strip()) if self.state.fps.strip() else 24.0
+            if seconds:
+                frames = max(1, int(round(float(seconds) * fps)))
+                if self.state.video_frames.strip() != str(frames):
+                    self.state.video_frames = str(frames)
+            else:
+                self.state.video_frames = ""
+        except ValueError:
+            pass
+        self.form.sync()
+
+    def on_video_frames_change(self):
+        """Typing Frames writes Seconds (frames / fps)."""
+        try:
+            frames = self.state.video_frames.strip()
+            fps = float(self.state.fps.strip()) if self.state.fps.strip() else 24.0
+            if frames:
+                seconds = round(int(frames) / fps, 2)
+                if self.state.video_seconds.strip() != str(seconds):
+                    self.state.video_seconds = str(seconds)
+            else:
+                self.state.video_seconds = ""
+        except ValueError:
+            pass
+        self.form.sync()
+
+    def on_fps_change(self):
+        """A new frame rate re-derives whichever of Seconds and Frames is filled in."""
+        if self.state.video_seconds.strip():
+            self.on_video_seconds_change()
+        elif self.state.video_frames.strip():
+            self.on_video_frames_change()
+
+    def add_lora_row(self, path="", strength="1.0", enabled=True):
+        row = self.state.add_lora_row(path, strength, enabled)
+        self.build_lora_widget(row)
+
+    def build_lora_widget(self, row):
+        """One LoRA row: path, strength, browse, remove. The widgets write into
+        the row dict, which is the same dict the command builder reads."""
+        widget = QWidget()
+        layout = QHBoxLayout(widget)
+        layout.setContentsMargins(0, 0, 0, 0)
+        check = QCheckBox()
+        check.setChecked(row["enabled"])
+        # The path box is a dropdown over the scanned LoRAs, and a path can be typed
+        # into it as well, exactly like the Tk combobox row.
+        path_edit = Combo()
+        path_edit.setEditable(True)
+        fill_path(path_edit)
+        path_edit.addItems(["lora"] + self.state.scanned_loras)
+        path_edit.setCurrentText(row["path"])
+        self.lora_combos.append(path_edit)
+        strength_edit = QLineEdit()
+        strength_edit.setText(str(row["strength"]))
+        strength_edit.setFixedWidth(60)
+        browse = HoverButton(">")
+        browse.setFixedWidth(ICON_WIDTH)
+        browse.setToolTip("Pick a LoRA file for this row")
+        remove = HoverButton("x")
+        remove.setFixedWidth(ICON_WIDTH)
+        remove.setToolTip("Remove this LoRA row")
+        check.toggled.connect(lambda on: (row.update(enabled=on), self.app.refresh_command()))
+        path_edit.currentTextChanged.connect(lambda text: (row.update(path=text), self.app.refresh_command()))
+        strength_edit.textChanged.connect(lambda text: (row.update(strength=text), self.app.refresh_command()))
+        browse.clicked.connect(lambda: self.set_lora_path(path_edit, row))
+        remove.clicked.connect(lambda: self.remove_lora_row(widget, row))
+        # The path box is the only stretch item, so the extra width goes to the path
+        # and the small boxes keep their own size.
+        layout.addWidget(check)
+        layout.addWidget(path_edit, 1)
+        layout.addWidget(strength_edit)
+        layout.addWidget(browse)
+        layout.addWidget(remove)
+        self.lora_container.addWidget(widget)
+
+    def set_lora_path(self, edit, row):
+        picked = native_file(self, "Select LoRA Model", LORA_FILTER)
+        if picked:
+            set_path_text(edit, self.state.relative_path(picked))
+
+    def remove_lora_row(self, widget, row):
+        for combo in widget.findChildren(Combo):
+            if combo in self.lora_combos:
+                self.lora_combos.remove(combo)
+        widget.setParent(None)
+        if row in self.state.lora_rows:
+            self.state.lora_rows.remove(row)
+        self.app.refresh_command()
+
+    def add_ref_row(self, kind, path=""):
+        """Records a new row in the state and builds its widgets."""
+        self.state.ref_rows[kind].append(path)
+        self.build_ref_widget(kind, path)
+
+    def build_ref_widget(self, kind, path):
+        """One reference row: thumbnail, path, browse, remove. Used by add_ref_row
+        and by sync_from_state, so rebuilding from the state never appends to it."""
+        widget = QWidget()
+        layout = QHBoxLayout(widget)
+        layout.setContentsMargins(0, 0, 0, 0)
+        thumb = ThumbLabel(lambda p=path: p)
+        thumb.set_path(path)
+        edit = QLineEdit()
+        edit.setText(path)
+        fill_path(edit)
+        edit.textChanged.connect(lambda text, t=thumb: (t.set_path(text), self.update_ref_path(kind, edit, text)))
+        browse = HoverButton(">")
+        browse.setFixedWidth(ICON_WIDTH)
+        browse.setToolTip("Pick a file for this row")
+        browse.clicked.connect(lambda: self.set_ref_path(kind, edit))
+        remove = HoverButton("x")
+        remove.setFixedWidth(ICON_WIDTH)
+        remove.setToolTip("Remove this row")
+        remove.clicked.connect(lambda: self.remove_ref_row(widget, kind, edit.text()))
+        # The path box takes the extra width, the thumbnail and the icons keep theirs.
+        layout.addWidget(thumb)
+        layout.addWidget(edit, 1)
+        layout.addWidget(browse)
+        layout.addWidget(remove)
+        self.ref_containers[kind].addWidget(widget)
+
+    def update_ref_path(self, kind, edit, text):
+        index = self.ref_containers[kind].indexOf(edit.parentWidget())
+        if 0 <= index < len(self.state.ref_rows[kind]):
+            self.state.ref_rows[kind][index] = text
+        self.app.refresh_command()
+
+    def set_ref_path(self, kind, edit):
+        label, pattern, directory = REF_KINDS[kind]
+        picked = native_directory(self, "Select Reference Frame Directory") if directory else native_file(self, label, pattern or IMAGE_FILTER)
+        if picked:
+            edit.setText(self.state.relative_path(picked))
+
+    def remove_ref_row(self, widget, kind, path):
+        index = self.ref_containers[kind].indexOf(widget)
+        if 0 <= index < len(self.state.ref_rows[kind]):
+            self.state.ref_rows[kind].pop(index)
+        widget.setParent(None)
+        self.app.refresh_command()
+
+    def sync_from_state(self):
+        self.form.sync()
+        # The path boxes are written with signals blocked, so the preview thumbnails
+        # are refreshed from state here as well.
+        for attr, thumb in self.preview_thumbs:
+            thumb.set_path(getattr(self.state, attr))
+        for edit in (self.prompt_edit, self.neg_edit):
+            blocker = QSignalBlocker(edit)
+            edit.setPlainText(self.state.prompt if edit is self.prompt_edit else self.state.neg_prompt)
+        self.profile_combo.setCurrentText(self.state.profile_name or "")
+        self.save_name.setText(self.state.profile_name or "")
+        self.update_readout()
+        self.lora_combos = []
+        while self.lora_container.count():
+            item = self.lora_container.takeAt(0)
+            if item.widget():
+                item.widget().setParent(None)
+        for row in list(self.state.lora_rows):
+            self.build_lora_widget(row)
+        for kind in REF_KINDS:
+            while self.ref_containers[kind].count():
+                item = self.ref_containers[kind].takeAt(0)
+                if item.widget():
+                    item.widget().setParent(None)
+        for kind in REF_KINDS:
+            for path in list(self.state.ref_rows[kind]):
+                self.build_ref_widget(kind, path)
+        self.update_layout_for_binary_mode()
+        self.app.refresh_command()
+
+    def update_layout_for_binary_mode(self):
+        server = self.state.binary == "sd-server"
+        for widget in self.server_widgets:
+            if isinstance(widget, QWidget):
+                widget.setVisible(server)
+        for widget in self.cli_widgets:
+            if isinstance(widget, QWidget):
+                widget.setVisible(not server)
