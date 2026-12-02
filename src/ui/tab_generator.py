@@ -114,6 +114,10 @@ class GeneratorTab:
         self.var_hires_upscalers_dir = app.var_hires_upscalers_dir
         self.var_hires_upscale_tile_size = app.var_hires_upscale_tile_size
         self.var_hires_sigmas = app.var_hires_sigmas
+        self.var_control_net = app.var_control_net
+        self.var_control_image = app.var_control_image
+        self.var_control_strength = app.var_control_strength
+        self.var_control_video = app.var_control_video
         self.var_upscale_model = app.var_upscale_model
         self.var_upscale_repeats = app.var_upscale_repeats
         self.var_upscale_tile_size = app.var_upscale_tile_size
@@ -242,6 +246,9 @@ class GeneratorTab:
         row += 1
         
         tk.Label(scroll_frame, text="Backend Execution", bg=self.bg_card, fg=self.text_secondary).grid(row=row, column=0, sticky='w', pady=6)
+        # --control-net-cpu is deprecated in favour of --backend controlnet=cpu;
+        # the combined value keeps the default llm=cpu assignment.
+        combo_backend = ttk.Combobox(scroll_frame, textvariable=self.var_backend, values=["llm=cpu", "llm=gpu", "cpu", "gpu", "llm=cpu,controlnet=cpu"], state="readonly", style='TCombobox')
         combo_backend.grid(row=row, column=1, sticky='we', pady=6, padx=(10, 0))
         combo_backend.bind("<<ComboboxSelected>>", lambda e: self.update_cmd_preview())
         row += 1
@@ -724,6 +731,49 @@ class GeneratorTab:
         entry_uptile.bind("<KeyRelease>", lambda e: self.update_cmd_preview())
         r_sub += 1
 
+        # Section: ControlNet. The CPU placement is an option in Backend
+        # Execution (--backend controlnet=cpu), not a separate flag.
+        c_control = CollapsibleFrame(scroll_frame, title="ControlNet", bg_card=self.bg_card, accent_blue=self.accent_blue, text_primary=self.text_primary, expanded=False, on_toggle=self.update_scrollregion)
+        c_control.grid(row=row, column=0, columnspan=2, sticky='we', pady=(4, 2))
+        row += 1
+
+        f_control = c_control.content
+        f_control.columnconfigure(1, weight=1)
+        r_sub = 0
+
+        tk.Label(f_control, text="Control Net Model", bg=self.bg_card, fg=self.text_secondary).grid(row=r_sub, column=0, sticky='w', pady=4)
+        cnet_frame = tk.Frame(f_control, bg=self.bg_card)
+        cnet_frame.grid(row=r_sub, column=1, sticky='we', pady=4, padx=(8, 0))
+        entry_cnet = styles.create_custom_entry(cnet_frame, textvariable=self.var_control_net)
+        entry_cnet.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 5), ipady=3)
+        entry_cnet.bind("<KeyRelease>", lambda e: self.update_cmd_preview())
+        ttk.Button(cnet_frame, text=">", width=2, command=self.browse_control_net).pack(side=tk.LEFT)
+        r_sub += 1
+
+        tk.Label(f_control, text="Control Image", bg=self.bg_card, fg=self.text_secondary).grid(row=r_sub, column=0, sticky='w', pady=4)
+        cimage_frame = tk.Frame(f_control, bg=self.bg_card)
+        cimage_frame.grid(row=r_sub, column=1, sticky='we', pady=4, padx=(8, 0))
+        entry_cimage = styles.create_custom_entry(cimage_frame, textvariable=self.var_control_image)
+        entry_cimage.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 5), ipady=3)
+        entry_cimage.bind("<KeyRelease>", lambda e: self.update_cmd_preview())
+        ttk.Button(cimage_frame, text=">", width=2, command=self.browse_control_image).pack(side=tk.LEFT)
+        r_sub += 1
+
+        tk.Label(f_control, text="Control Strength", bg=self.bg_card, fg=self.text_secondary).grid(row=r_sub, column=0, sticky='w', pady=4)
+        entry_cstrength = styles.create_custom_entry(f_control, textvariable=self.var_control_strength, width=7)
+        entry_cstrength.grid(row=r_sub, column=1, sticky='w', pady=4, padx=(8, 0), ipady=3)
+        entry_cstrength.bind("<KeyRelease>", lambda e: self.update_cmd_preview())
+        r_sub += 1
+
+        tk.Label(f_control, text="Control Video Frames", bg=self.bg_card, fg=self.text_secondary).grid(row=r_sub, column=0, sticky='w', pady=4)
+        cvideo_frame = tk.Frame(f_control, bg=self.bg_card)
+        cvideo_frame.grid(row=r_sub, column=1, sticky='we', pady=4, padx=(8, 0))
+        entry_cvideo = styles.create_custom_entry(cvideo_frame, textvariable=self.var_control_video)
+        entry_cvideo.pack(side=tk.LEFT, fill=tk.X, expand=True, padx=(0, 5), ipady=3)
+        entry_cvideo.bind("<KeyRelease>", lambda e: self.update_cmd_preview())
+        ttk.Button(cvideo_frame, text=">", width=2, command=self.browse_control_video).pack(side=tk.LEFT)
+        r_sub += 1
+
         # 5. Section: VAE & Performance Flags
         c_vae = CollapsibleFrame(scroll_frame, title="VAE & Performance Flags", bg_card=self.bg_card, accent_blue=self.accent_blue, text_primary=self.text_primary, expanded=False, on_toggle=self.update_scrollregion)
         c_vae.grid(row=row, column=0, columnspan=2, sticky='we', pady=(4, 2))
@@ -1113,6 +1163,36 @@ class GeneratorTab:
             if filename.startswith(self.app.WORKSPACE_DIR):
                 filename = os.path.relpath(filename, self.app.WORKSPACE_DIR)
             self.var_upscale_model.set(filename)
+            self.update_cmd_preview()
+
+    def browse_control_net(self):
+        filename = file_picker.pick_file(
+            title="Select Control Net Model",
+            filetypes=[("Model Files", "*.safetensors *.gguf *.ckpt *.pt"), ("All Files", "*.*")]
+        )
+        if filename:
+            if filename.startswith(self.app.WORKSPACE_DIR):
+                filename = os.path.relpath(filename, self.app.WORKSPACE_DIR)
+            self.var_control_net.set(filename)
+            self.update_cmd_preview()
+
+    def browse_control_image(self):
+        filename = file_picker.pick_file(
+            title="Select Control Image",
+            filetypes=REF_IMAGE_TYPES
+        )
+        if filename:
+            if filename.startswith(self.app.WORKSPACE_DIR):
+                filename = os.path.relpath(filename, self.app.WORKSPACE_DIR)
+            self.var_control_image.set(filename)
+            self.update_cmd_preview()
+
+    def browse_control_video(self):
+        directory = file_picker.pick_directory(title="Select Control Video Frames")
+        if directory:
+            if directory.startswith(self.app.WORKSPACE_DIR):
+                directory = os.path.relpath(directory, self.app.WORKSPACE_DIR)
+            self.var_control_video.set(directory)
             self.update_cmd_preview()
 
     def browse_hires_upscalers_dir(self):

@@ -138,6 +138,12 @@ class DesktopManager:
         self.var_hires_upscale_tile_size = tk.StringVar(value="")
         self.var_hires_sigmas = tk.StringVar(value="")
 
+        # ControlNet variables
+        self.var_control_net = tk.StringVar(value="")
+        self.var_control_image = tk.StringVar(value="")
+        self.var_control_strength = tk.StringVar(value="0.9")
+        self.var_control_video = tk.StringVar(value="")
+
         # Upscale mode variables
         self.var_upscale_model = tk.StringVar(value="")
         self.var_upscale_repeats = tk.StringVar(value="")
@@ -479,6 +485,20 @@ class DesktopManager:
                 if value:
                     cmd += [flag, value]
             
+        # ControlNet: a model, image, or video directory selects the pass. The
+        # strength uses the CLI default of 0.9 when the field is left empty.
+        if (self.var_control_net.get().strip() or self.var_control_image.get().strip()
+                or self.var_control_video.get().strip()):
+            for flag, var in [
+                ("--control-net", self.var_control_net),
+                ("--control-image", self.var_control_image),
+                ("--control-video", self.var_control_video),
+            ]:
+                value = var.get().strip()
+                if value:
+                    cmd += [flag, value]
+            control_strength = self.var_control_strength.get().strip() or "0.9"
+            cmd += ["--control-strength", control_strength]
             
         slg = self.var_slg_scale.get().strip()
         if slg:
@@ -628,6 +648,10 @@ class DesktopManager:
         if "HIRES_UPSCALERS_DIR" in config: self.var_hires_upscalers_dir.set(config["HIRES_UPSCALERS_DIR"])
         if "HIRES_UPSCALE_TILE_SIZE" in config: self.var_hires_upscale_tile_size.set(config["HIRES_UPSCALE_TILE_SIZE"])
         if "HIRES_SIGMAS" in config: self.var_hires_sigmas.set(config["HIRES_SIGMAS"])
+        if "CONTROL_NET" in config: self.var_control_net.set(config["CONTROL_NET"])
+        if "CONTROL_IMAGE" in config: self.var_control_image.set(config["CONTROL_IMAGE"])
+        if "CONTROL_STRENGTH" in config: self.var_control_strength.set(config["CONTROL_STRENGTH"])
+        if "CONTROL_VIDEO" in config: self.var_control_video.set(config["CONTROL_VIDEO"])
         if "UPSCALE_MODEL" in config: self.var_upscale_model.set(config["UPSCALE_MODEL"])
         if "UPSCALE_REPEATS" in config: self.var_upscale_repeats.set(config["UPSCALE_REPEATS"])
         if "UPSCALE_TILE_SIZE" in config: self.var_upscale_tile_size.set(config["UPSCALE_TILE_SIZE"])
@@ -733,6 +757,10 @@ class DesktopManager:
             "HIRES_UPSCALERS_DIR": self.var_hires_upscalers_dir.get().strip(),
             "HIRES_UPSCALE_TILE_SIZE": self.var_hires_upscale_tile_size.get().strip(),
             "HIRES_SIGMAS": self.var_hires_sigmas.get().strip(),
+            "CONTROL_NET": self.var_control_net.get().strip(),
+            "CONTROL_IMAGE": self.var_control_image.get().strip(),
+            "CONTROL_STRENGTH": self.var_control_strength.get().strip(),
+            "CONTROL_VIDEO": self.var_control_video.get().strip(),
             "UPSCALE_MODEL": self.var_upscale_model.get().strip(),
             "UPSCALE_REPEATS": self.var_upscale_repeats.get().strip(),
             "UPSCALE_TILE_SIZE": self.var_upscale_tile_size.get().strip(),
