@@ -175,6 +175,11 @@ class DesktopManager:
         self.var_fps = tk.StringVar(value="")
         self.var_end_img = tk.StringVar(value="")
 
+        # Inpaint mask, drawn in the Inpaint tab
+        self.var_mask = tk.StringVar(value="")
+        self.var_mask_enabled = tk.BooleanVar(value=False)
+        self.var_brush_size = tk.StringVar(value="30")
+
         self.profile_list = []
         self.scanned_models = []
         self.scanned_loras = []
@@ -429,6 +434,14 @@ class DesktopManager:
         if end_img:
             cmd += ["--end-img", end_img]
 
+        # The mask is written by the Inpaint tab; a stale profile path with no
+        # file behind it must not be sent to the CLI.
+        mask = self.var_mask.get().strip()
+        if mask:
+            full_mask = mask if os.path.isabs(mask) else os.path.join(WORKSPACE_DIR, mask)
+            if os.path.isfile(full_mask):
+                cmd += ["--mask", mask]
+
         # Reference rows are the source of truth: one flag per row, in row order.
         # --ref-video-audio pairs with --ref-video by index, so the video row list
         # and the audio row list must keep the same order.
@@ -633,6 +646,9 @@ class DesktopManager:
         
         if "INIT_IMG" in config: self.var_init_img.set(config["INIT_IMG"])
         if "END_IMG" in config: self.var_end_img.set(config["END_IMG"])
+        if "MASK" in config: self.var_mask.set(config["MASK"])
+        if "MASK_ENABLED" in config: self.var_mask_enabled.set(config["MASK_ENABLED"].lower() == "true")
+        if "BRUSH_SIZE" in config: self.var_brush_size.set(config["BRUSH_SIZE"])
         if "REF_IMAGE" in config: self.generator_tab.set_ref_rows("image", config["REF_IMAGE"])
         if "REF_VIDEO" in config: self.generator_tab.set_ref_rows("video", config["REF_VIDEO"])
         if "REF_AUDIO" in config: self.generator_tab.set_ref_rows("audio", config["REF_AUDIO"])
@@ -742,6 +758,9 @@ class DesktopManager:
             "CACHE_OPTION": self.var_cache_option.get().strip(),
             "INIT_IMG": self.var_init_img.get().strip(),
             "END_IMG": self.var_end_img.get().strip(),
+            "MASK": self.var_mask.get().strip(),
+            "MASK_ENABLED": str(self.var_mask_enabled.get()).lower(),
+            "BRUSH_SIZE": self.var_brush_size.get().strip(),
             "REF_IMAGE": self.generator_tab.get_ref_string("image"),
             "REF_VIDEO": self.generator_tab.get_ref_string("video"),
             "REF_AUDIO": self.generator_tab.get_ref_string("audio"),

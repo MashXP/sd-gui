@@ -14,6 +14,7 @@ from ui.widgets import CollapsibleFrame, ResizableTextFrame, setup_filterable_co
 from ui.tab_gallery import GalleryTab
 from ui.tab_prompt_helper import PromptHelperTab
 from ui.tab_history import HistoryTab
+from ui.tab_inpaint import InpaintTab
 from art_styles import ART_STYLES
 
 # Megapixel budget stepping, matching ComfyUI's ResolutionSelector range
@@ -1014,6 +1015,11 @@ class GeneratorTab:
         self.tab_history_frame = tk.Frame(self.right_notebook, bg=self.bg_card)
         self.right_notebook.add(self.tab_history_frame, text="Execution History")
         self.history_tab = HistoryTab(self.tab_history_frame, self.app)
+
+        # Sub-tab 6: Inpaint mask canvas (Tab 5)
+        self.tab_inpaint_frame = tk.Frame(self.right_notebook, bg=self.bg_card)
+        self.right_notebook.add(self.tab_inpaint_frame, text="Inpaint")
+        self.inpaint_tab = InpaintTab(self.tab_inpaint_frame, self.app)
 
         # Apply initial random seed toggle state
         self.on_random_seed_toggle()
