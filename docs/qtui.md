@@ -27,25 +27,19 @@ File: `src/qtui/main_window.py`
 The application shell and the coordinator between tabs: the profile sidebar and parameter form on the left, the notebook of run controls, terminal, gallery, history, prompt helper and inpaint canvas on the right, one shared `AppState`, the command preview, the process runner, and the history database.
 
 **OutputPanel**
-The Output tab: the latest generated file, its command, the Start/Stop/Copy controls, the status line and the GUI Scale picker.
+The Output tab: a card-based run view with the generated file, its command in a mono box, a primary/danger/secondary action row, the status chip and the preview card. GUI Scale and theme live in the Settings tab, opened by the gear in the Profiles header.
 
 **OutputPanel.__init__**
-The header is a 12pt bold title, a stretch, and the Open File and Open Folder pills. The Location line is a clickable label: accent text, pointing-hand cursor, `NoTextInteraction` so it cannot be selected, and `mousePressEvent` wired to open the file; the preview QLabel is centred with `PREVIEW_STYLE` and is clickable the same way, so the picture is the button.
+The header is a 14pt panel title, a stretch, the status chip (`#statusChip`), and the Open File and Open Folder pills. The Location line is its own `#locationCard`: a caption and a clickable accent link with a pointing-hand cursor, `NoTextInteraction` so it cannot be selected, and `mousePressEvent` wired to open the file.
 
 **OutputPanel.__init__**
-The Generated Command box is a read-only `QPlainTextEdit` at `COMMAND_HEIGHT` with `COMMAND_STYLE`, showing the command the builder produced for the current state.
+The Generated Command box is a read-only `QPlainTextEdit` at `COMMAND_HEIGHT` inside a `#commandCard` with a caption above it. Its `#commandBox` role gives it the mono stack and teal-on-near-black colours from the application sheet, showing the command the builder produced for the current state.
 
 **OutputPanel.__init__**
-The run controls are green and red pills: Start Generation is `#10b981` easing to `#34d399` with a white border and white text on hover, Stop Process is `#f43f5e` easing to `#fb7185` the same way, and Stop starts disabled — the pair is enabled/disabled together by the run lifecycle, so the state of the run is visible in colour as well as in the status line. Copy Command sits next to them.
+The action row is a button hierarchy, not two equally weighted pills: Start Generation is the primary (`#primary`) accent fill with dark text easing to a lighter violet, Stop Process is an outlined danger pill (`#danger`) with a red border and text on card background, and Copy Command is a secondary pill at the row's right edge. Stop starts disabled; the pair is enabled/disabled together by the run lifecycle.
 
 **OutputPanel.__init__**
-The GUI Scale row is a label plus a `Combo` built from `SCALE_CHOICES`, with the factor as item data and the label as text; the current index is found from `scale_label(saved_scale())` so the combo opens on the size the app launched with, the tooltip says the size applies at the next launch, and `currentIndexChanged` saves the pick. Qt reads the scale factor only when `QApplication` is built, so the app cannot re-scale itself and the combo is honest about that.
-
-**OutputPanel.__init__**
-The layout order is header, location, command label, command box, actions row, Copy Command, the scale row, the window's status label, then the preview with the row's stretch, so the preview takes the leftover height.
-
-**OutputPanel.save_scale**
-Writes the picked factor into settings.json as `ui_scale` — the factor from the item data, not the label — which is the value `sd-gui.py` reads at the next launch. The suite checks that picking a size saves it, that `saved_scale()` reads it back, and that a new window opens at the saved size.
+The preview is its own `#previewCard`, centred and clickable like the location link. The layout order is header, location card, command card, action row, then the preview with the row's stretch, so the preview takes the leftover height.
 
 **OutputPanel.newest_output**
 The most recently modified image or video in the output folder (png, jpg, jpeg, webp, mp4), or None. This is the fallback the Tk preview used: a server run or a batch run writes names the box does not describe, so the newest file on disk is what the user actually wants to see.
@@ -57,10 +51,10 @@ Shows the finished file scaled to the panel. A relative path is joined with the 
 The Terminal Logs tab: the process output in a read-only box with `TERMINAL_STYLE`, `Copy Logs` and `Clear Logs` pills, and `maximumBlockCount` at `MAX_LOG_LINES` 500, so a long run cannot grow the widget's memory unboundedly. `content()` is what the seed extractor and the copy action read.
 
 **MainWindow**
-The shell: it owns the state, the database, the capabilities, the runner, the six tabs, the status label, the toast overlay and the timer, and it is the coordinator every tab calls back into.
+The shell: it owns the state, the database, the capabilities, the runner, the six tabs, the status chip, the toast overlay and the timer, and it is the coordinator every tab calls back into.
 
 **MainWindow.__init__**
-The window is titled "SD-CLI Desktop Manager" and opens at `WINDOW_WIDTH` x `WINDOW_HEIGHT`, the Tk app's geometry. The workspace folders (profiles, output, models, lora) are created first, then state, the `record_history` flag from settings, the history database, `cli_capabilities.discover(CLI_PATH)` for the sampler/scheduler/cache lists, the runner with `line` and `finished` wired, the last seed loaded from the newest history row, the status label, then the panels and tabs in order: Output, Terminal Logs, Generator, Gallery, History, Prompt Helper, Inpaint. `build_ui` is called, the state watches `init_img`, models and profiles are scanned, the profile box is filled, the form is synced and the command preview is built. The toast is a hidden `QLabel` with `TOAST_STYLE` and a single-shot timer; the tick timer drives the running clock.
+The window is titled "SD-CLI Desktop Manager" and opens at `WINDOW_WIDTH` x `WINDOW_HEIGHT`, the Tk app's geometry. The workspace folders (profiles, output, models, lora) are created first, then state, the `record_history` flag from settings, the history database, `cli_capabilities.discover(CLI_PATH)` for the sampler/scheduler/cache lists, the runner with `line` and `finished` wired, the last seed loaded from the newest history row, the status chip in the Output header, then the panels and tabs in order: Output, Terminal Logs, Generator, Gallery, History, Prompt Helper, Inpaint, Settings. `build_ui` is called, the state watches `init_img`, models and profiles are scanned, the profile box is filled, the form is synced and the command preview is built. The toast is a hidden `QLabel` with `toast_style()`, a `QGraphicsOpacityEffect` and a 120ms `OutQuad` fade-in on show, and a single-shot timer; the tick timer drives the running clock. The saved theme is applied at the end of construction, so the app opens in the scheme the user last picked.
 
 **MainWindow.__init__**
 The order matters: the tabs are built before `build_ui` so the notebook has its widgets, `sync_from_state` runs before `refresh_command` so the preview reflects the loaded defaults, and `record_history` is read before the first run so the first finished generation is logged with the flag the user set.
@@ -70,6 +64,17 @@ Left is the parameter form, right is the notebook, in a horizontal `QSplitter` w
 
 **MainWindow.build_tab_menu**
 The tab bar's corner button is a "▼" pill at `ICON_WIDTH`, with one menu entry per tab; clicking opens the menu at the button's bottom-left and each entry sets the notebook's index. `Qt.TopRightCorner` is `QTabWidget`'s default corner, so no corner argument is needed. The suite drives the menu entries and checks the notebook's index changes.
+
+### GUI settings
+
+**MainWindow.open_settings**
+The gear in the Profiles header jumps to the Settings tab, where the scale and theme controls live. There is no separate gear menu: each setting has one control in one place. The suite clicks the gear and checks the notebook index.
+
+**MainWindow.apply_theme**
+Applies a named theme live: rebuilds the application stylesheet with that accent, then recolours every `HoverButton` that paints its own pill. Primary, danger and default roles are handled separately, so Start follows the accent (its hover fill is `lighten(accent, 0.2)`, a lift that reads on every theme), Stop stays red and the rest follow the default palette. Called once at startup with `saved_theme()` and again whenever the Settings tab's theme combo changes; the suite switches Teal and back to check both the sheet and the primary pill.
+
+**MainWindow.reload_app**
+The full reload: if a generation is running it asks before killing it, closes the window, then `os.execv(sys.executable, [sys.executable, <repo>/sd-gui.py])` replaces the process, so everything is rebuilt from disk and a newly saved GUI Scale takes effect at once. It replaces the old model-only Reload button in the Profiles header; the workspace rescan method remains for the suite's dropdown checks. The suite patches `os.execv` and checks the executable and entry path.
 
 ### command preview
 
@@ -100,7 +105,7 @@ While a run is in progress, writes the elapsed seconds to the status label, one 
 Appends a process line to the terminal panel. The runner emits `line` for both stdout and stderr, so the terminal is the single place process output lands.
 
 **MainWindow.on_finished**
-Restarts the controls (Start enabled, Stop disabled), stops the timer, writes "Finished in Ns" in green, then records the run: the seed the process reported, the mode, steps, CFG, sampler, the output path (normalised to `output/…`), generation time, prompt, negative prompt, model and the full command, when `record_history` is on; the history table is refreshed, the gallery is refreshed, the Output tab shows the file, the notebook jumps to the Output tab, and the toast says the same as the status line. A database failure is reported in the terminal rather than as a dialog, so a finished generation is never lost to a logging error.
+Restarts the controls (Start enabled, Stop disabled), stops the timer, writes "Finished in Ns" to the status chip, then records the run: the seed the process reported, the mode, steps, CFG, sampler, the output path (normalised to `output/…`), generation time, prompt, negative prompt, model and the full command, when `record_history` is on; the history table is refreshed, the gallery is refreshed, the Output tab shows the file, the notebook jumps to the Output tab, and the toast says the same as the status line. A database failure is reported in the terminal rather than as a dialog, so a finished generation is never lost to a logging error.
 
 **MainWindow._extract_seed**
 Finds the seed the process printed, searching the terminal text with the three patterns (`seed:`, `using seed`, `seed =`), case-insensitive, falling back to the box's value or "0". The actual seed, not the requested one, is what gets recorded, so a random-seed run can be reproduced from the history.
@@ -135,7 +140,7 @@ Rescans models, LoRAs, profiles and the binary's own option lists from `sd-cli -
 Sets the flag and persists it, so the choice survives a restart.
 
 **MainWindow.show_toast**
-A small transient overlay near the bottom-centre of the window: the label is resized to its text, placed at the horizontal centre and `height - toast height - 40` from the top, raised above the tabs, and hidden by the single-shot timer after `duration` (1500ms by default). One overlay widget is reused for every message, so a burst of messages replaces the text instead of stacking widgets.
+A small transient overlay near the bottom-centre of the window: the label is resized to its text, placed at the horizontal centre and `height - toast height - 40` from the top, raised above the tabs, and hidden by the single-shot timer after `duration` (1500ms by default). A `QGraphicsOpacityEffect` and a 120ms `OutQuad` `QPropertyAnimation` fade from 0 to 1 on each show, restarted when a message replaces a previous one; one overlay widget is reused for every message, so a burst replaces the text instead of stacking widgets. The fade is the only animation outside the hover eases: it runs once per message, on opacity alone, with no per-frame painting of the app.
 
 **MainWindow.closeEvent**
 Asks before killing a running generation, then stops the window's process: closing the window on an accidental click must not end a long run silently. The dialog's default button is Cancel, so the safe answer is the one a stray Enter takes; Cancel keeps the process running and the window open, Ok kills the process and closes. When no run is in progress, the close is accepted with no dialog. The suite replaces the question dialog with a canned answer and checks both directions, and this check is last because closing stops the event loop the other checks run on.
@@ -254,7 +259,7 @@ Registers a `Section` by title in `self.sections`, which is what `apply_mode` us
 The form column has `FORM_MIN_WIDTH` as its minimum — the widest row plus the scroll bar — and the panel margin around it.
 
 **GeneratorTab.build_left**
-The header line is the "Profiles" label, a stretch, and the Reload button, which rescans the workspace. Below it is the profile row: the editable profile combo, the profile-name box, and the Save, Rename and Delete pills. The rest is a `QScrollArea` (widget-resizable) holding the form with `INNER_MARGIN` margins and `ROW_SPACING` between sections, so the form scrolls vertically and every section keeps its full width.
+The header line is a 14pt "Profiles" panel title, a stretch, a "⚙" gear pill that jumps to the Settings tab, and a "Reload App" pill that restarts the process. Below it the profile row lives in a `#profileCard` frame with `INNER_MARGIN` padding: the editable profile combo, the profile-name box, and the Save, Rename and Delete pills. The left pane is a named `#sidebar` widget that sits on the page background like the rest of the window, so the section cards are the only boxes on it. The rest is a `QScrollArea` (widget-resizable) holding the form with `INNER_MARGIN` margins and `ROW_SPACING` between sections, so the form scrolls vertically and every section keeps its full width.
 
 **GeneratorTab.build_left**
 The profile combo is editable, so typing filters it, and its text is the profile to load: a change that names a known profile loads it, a typed fragment does not.
@@ -311,6 +316,9 @@ A path row, optionally with a preview cell in front of the box. The cell is give
 The preview cell and the box share `path_inner`, so the box in a combo-based path row gets the same repaint wiring as a plain line edit row.
 
 ### state <-> widgets
+
+**GeneratorTab.open_settings**
+The gear button calls the window's `open_settings`, which selects the Settings tab. The button carries no menu or settings logic of its own.
 
 **GeneratorTab.set_profiles**
 Refills the profile list without triggering a profile load: clear, add the blank entry and the names, all under a `QSignalBlocker`, then set the minimum width to the widest name plus the arrow so the box shows a whole profile name, and select the state's profile. A refill must never load a profile, because loading a profile overwrites the form the user is editing.
@@ -597,33 +605,60 @@ Follows an art_style write from anywhere: combo text and chip highlight.
 
 **PromptHelperTab.apply_art_style**
 Toggle the style; a second click on the selected chip clears it.
+## tab_settings
+File: `src/qtui/tab_settings.py`
+
+**module**
+A dedicated seventh tab for the two appearance settings, opened by the gear in the Profiles header. No menu, no duplicate controls: the GUI Scale combo and the theme combo are the only places those values change.
+
+**SettingsTab.__init__**
+A 14pt "Settings" panel title, a caption, and an expanded "Appearance" section with two rows: GUI Scale, a combo built from `SCALE_CHOICES` with the factor as item data, selected from `scale_label(saved_scale())` and with a tooltip saying the size applies at the next launch; Theme, a combo listing `THEMES` in order and selected from `saved_theme()`. A closing hint repeats the timing: size at next launch, theme immediately.
+
+**SettingsTab.save_scale**
+Writes the factor from the combo's item data into settings.json as `ui_scale`, the value `sd-gui.py` reads before Qt is built.
+
+**SettingsTab.save_theme**
+Writes the chosen theme name into settings.json and calls `MainWindow.apply_theme` so the accent changes on the running app without a restart.
+
 ## theme
 File: `src/qtui/theme.py`
 
 **module**
-The dark theme, expressed as one Qt style sheet on the QApplication, plus every size the app draws with as a named constant. The palette reproduces the Tk app colour for colour: page `#0b0f19`, card `#111827`, field `#1f2937`, border `#374151`, accent `#38bdf8`, primary text `#f3f4f6`, secondary text `#9ca3af`, green `#10b981`, red `#f43f5e`, terminal `#40f063` on `#030712`. Qt's native widget look differs per platform, so the style sheet replaces it wholesale: one sheet installed on the application styles every widget on Linux, Windows and macOS identically, and there is no per-OS styling branch anywhere in the package.
+The dark theme is a design system in one Qt style sheet on the QApplication, plus every size the app draws with as a named constant. Surfaces are layered instead of flat: page `#0a0e17` — the form pane sits on it rather than on a distinct tone — cards `#151d2c`, fields `#1e2838`, border `#2a3850`; `#0e1420` survives only on the unselected tab chips. Text is `#eef2f9` with secondary `#94a3b8`. Violet `#a78bfa` is the single accent for selection, focus, the active tab, buttons and the slider fill, with a dark tint `#2f2947` behind the status chip; mint `#2dd4bf` is reserved for terminal and command text; red `#f43f5e` marks the danger button. Inter/Segoe UI is the UI stack and JetBrains Mono/Fira Code the command stack, with Qt falling back when neither is installed. No per-OS styling branch exists: one sheet styles every widget identically on Linux, Windows and macOS.
 
 **module**
-Widget-level style strings are the only per-widget styling: `TERMINAL_STYLE` (terminal green on near-black), `PREVIEW_STYLE` (card background with accent text), `TOAST_STYLE` (padded rounded pill), `COMMAND_STYLE` (card with accent text). A style sheet set on a widget overrides the application sheet for that widget, which is how the terminal keeps its own background while inheriting everything else from the app sheet. These four are one-liners, so they stay in code: they are values, not prose.
+Widget-level style strings are now only the two that carry process output: `TERMINAL_STYLE` (teal on near-black, rounded) and `toast_style(name)` (padded rounded pill whose text colour follows the theme). The Output panel's location, command, status and preview used to be inline styles; each now carries an object name (`#locationCard`, `#commandBox`, `#statusChip`, `#previewCard`) styled by the one application sheet, so a theme change reaches them all. A style sheet set on a widget overrides the application sheet, which is why the terminal and toast keep their own values; `MainWindow.apply_theme` rebuilds both the sheet and the toast pill on every theme change.
 
 ### style sheet
 
-**apply**
-Installs the sheet on a `QApplication` with `setStyleSheet(STYLE)`, once, before the window is built.
+**THEMES**
+Violet, Teal and Amber, each mapping to a pair of accent and tinted chip background. Cards, spacing, typography and the danger/terminal colours stay the same, so switching themes is only a sheet rebuild, not a layout change. `DEFAULT_THEME` is Violet, and the Settings tab lists the three names in this order.
 
-**STYLE**
-The sheet is an f-string built from the palette constants, so a colour change is one edit in one place. The rules it installs: base `QWidget` gets the page colour, primary text and 10pt font; `QLabel` is secondary text; `QGroupBox` is the card colour with a 1px border, 6px radius, 22px top margin and bold title in accent, so the title sits above the box body; fields (`QLineEdit`, `QComboBox`, `QSpinBox`, `QPlainTextEdit`, `QTextEdit`) get the input colour, 1px border, 4px radius, accent ring on hover for buttons; the combo's drop-down strip is `DROP_WIDTH` wide with a left border; the combo popup list is styled to match the fields (a native popup would otherwise render in the system theme); buttons get the input colour, 5x10 padding, accent border and text on hover, secondary text when disabled; checkbox and radio indicators are 14px squares/circles filled with accent when checked; scrollbars are 10px thin bars with a rounded border-coloured handle and no add/subtract lines; sliders get a 6px groove with an accent sub-page and a 12px handle with a -7px margin so the handle overhangs the groove; the tab bar is 9pt, secondary text, accent + card colour when selected; table and tree views get the card colour with border-coloured gridlines and accent header sections; the splitter handle is the border colour, accent on hover.
+**style_sheet / STYLE**
+`style_sheet(name)` builds the application sheet with that theme's accent and tint; `STYLE` is the default Violet build and is what the checks inspect. The design-system selectors are the structural part: `QWidget#sidebar` names the form pane on the page background, `QLabel#panelTitle` is 14pt semibold, `QLabel#caption` is a 9pt secondary label, and `QFrame#card`, `#profileCard`, `#locationCard`, `#commandCard` and `#previewCard` are rounded panels with a 1px border; `#statusChip` is a pill with a tinted background, `#pathLink` is the accent link, `#previewCard` is the framed image, and `#commandBox` is mono teal on near-black. The base rules: `QWidget` sets the UI font stack and violet text selection; `QGroupBox` is a card with `CARD_RADIUS` 12, a 26px title margin and 11pt accent title; fields have `CORNER_RADIUS` 8 with a 2px accent focus border; buttons have 6x12 padding, radius 8, accent hover and focus; popup rows use the accent for selection; scrollbars are 10px bars with a tinted handle; sliders get a 6px groove and an accent sub-page; tabs are rounded at the top with an accent underline on the selected one and a rounded pane below; tables have rounded corners, accent headers and a tinted hover row; the splitter handle is the border colour, accent on hover. Everything is a plain stylesheet state — no gradients, timers or per-frame painting — so the redesign costs nothing at render time.
+
+**apply**
+Installs a named sheet on a `QApplication` with `setStyleSheet`, at startup and again whenever the theme changes, and records the name as the running theme.
+
+**current_accent**
+The accent of the running theme, read at paint time by every widget that draws its own hover colour — the tab bar's tint and the combo's drop-down arrow. Reading it live is what keeps code-painted hovers in sync with a theme switch; a frozen constant would stay violet under Teal.
+
+**lighten**
+Blends a hex colour toward white by a fraction, used for the primary pill's hover fill: a filled accent button whose hover fill equalled its resting fill showed no hover at all, so the hover lifts the accent 20% toward white instead.
+
+**saved_theme**
+Reads the `theme` key from settings.json, falling back to Violet when it is missing or not one of `THEMES`, so a corrupt settings file cannot stop startup.
 
 ### GUI Scale
 
 **SCALE_CHOICES**
-The factors the GUI Scale dropdown offers, in quarter steps up to the largest size: 0.5x, 0.75x, 1x, 1.25x, 1.5x, 1.75x, 2x, each stored as (factor, label) so the combo carries the factor as item data and the label as text. 3x was dropped: at that factor the window is larger than the screen and the layout numbers grow past their intended sizes. `DEFAULT_SCALE` is 1.0, and the checks assert the list is exactly these seven steps.
+The factors the Settings tab's GUI Scale combo offers, in quarter steps up to the largest size: 0.5x, 0.75x, 1x, 1.25x, 1.5x, 1.75x, 2x, each stored as (factor, label) so the combo carries the factor as item data and the label as text. 3x was dropped: at that factor the window is larger than the screen and the layout numbers grow past their intended sizes. `DEFAULT_SCALE` is 1.0, and the checks assert the list is exactly these seven steps.
 
 **scale_label**
-Turns a factor into the label Qt shows, using `%g` so 1.0 reads "1x" and 0.5 reads "0.5x" rather than "1.0x". The same function is used both directions: the Output tab's combo selects its entry with `scale_label(saved_scale())`, and the checks assert the labels carry the factors.
+Turns a factor into the label Qt shows, using `%g` so 1.0 reads "1x" and 0.5 reads "0.5x" rather than "1.0x". The same function is used both directions: the Settings tab labels its entries with `scale_label(factor)` and selects the saved one with `scale_label(saved_scale())`, and the checks assert the labels carry the factors.
 
 **saved_scale**
-Reads the saved factor from settings.json under `ui_scale`, falling back to 1.0 when the key is missing or the stored value is not a number, so a corrupt settings file cannot stop the app from starting. `sd-gui.py` is the only place that acts on it: the entry writes `QT_SCALE_FACTOR` in the environment before Qt exists, because Qt reads the factor only once, when `QApplication` is built. The package never reads the environment (a check bans `os.environ` inside `src/qtui`), so the app never branches on the display server and the scaling is the framework's job, not the app's: pixels, points, popups and canvas all scale by the same factor, so 2x is exactly twice 1x. Because Qt reads the factor at startup, picking a new size in the dropdown saves it and applies it at the next launch, which is what the combo's tooltip says. Font sizes are in points, so the factor scales type with everything else.
+Reads the saved factor from settings.json under `ui_scale`, falling back to 1.0 when the key is missing or the stored value is not a number, so a corrupt settings file cannot stop the app from starting. `sd-gui.py` is the only place that acts on it: the entry writes `QT_SCALE_FACTOR` in the environment before Qt exists, because Qt reads the factor only once, when `QApplication` is built. The package never reads the environment (a check bans `os.environ` inside `src/qtui`), so the app never branches on the display server and the scaling is the framework's job, not the app's: pixels, points, popups and canvas all scale by the same factor, so 2x is exactly twice 1x. Because Qt reads the factor at startup, picking a new size in the Settings tab saves it and applies it at the next launch, which is what the combo's tooltip and the tab's hint say. The "Reload App" pill beside the gear restarts the process, so a saved size can be applied without closing the app by hand. Font sizes are in points, so the factor scales type with everything else.
 
 ### layout sizes
 
@@ -634,10 +669,13 @@ Every number the app draws with is one named constant, so a size change is a sin
 The window opens at `WINDOW_WIDTH` 1280 by `WINDOW_HEIGHT` 820, the Tk app's starting geometry.
 
 **module**
-Margins and gaps: `PANEL_MARGIN` 8 is the margin around a panel's content; `INNER_MARGIN` 4 is the margin inside a section, a form, a scroll area and a path row; `ROW_SPACING` 6 is the gap between a label and its field and between widgets in a row; `TIGHT_SPACING` 2 is the gap between a text box and its grip strip and inside a LoRA group; `SPLIT_HANDLE` 8 is the splitter handle between the form and the notebook; `PANE_WIDTH` 640 is each half's starting width. `BORDER_WIDTH` 1 and `CORNER_RADIUS` 4 are the pill's stroke and corner, `ARROW_SIZE` 4 the combo arrow, and `HATCH_STEPS` (4, 8, 12) the three lines drawn in the corner of a grip strip.
+Margins and gaps: `PANEL_MARGIN` 12 is the margin around a panel's content; `INNER_MARGIN` 8 is the margin inside a section, a card, a form, a scroll area and a path row; `ROW_SPACING` 8 is the gap between a label and its field and between widgets in a row; `TIGHT_SPACING` 4 is the gap between a text box and its grip strip and inside a LoRA group; `SPLIT_HANDLE` 10 is the splitter handle between the form and the notebook; `PANE_WIDTH` 640 is each half's starting width. `BORDER_WIDTH` 1 and `CORNER_RADIUS` 8 are the field and button stroke and corner, `CARD_RADIUS` 12 rounds group boxes and the Output cards, `CHIP_RADIUS` 16 rounds the status chip, `ARROW_SIZE` 4 the combo arrow, and `HATCH_STEPS` (4, 8, 12) the three lines drawn in the corner of a grip strip.
 
 **module**
-Form columns and boxes: `LABEL_WIDTH` 154 is the label column, sized so the longest label fits it; `LABEL2_WIDTH` 78 is the label in front of a paired row's second box; `FIELD_WIDTH` 80 is the width of the box columns in a paired row; `MIN_FIELD_WIDTH` 48 is the smallest a value box gets before it grows with its text; `MIN_COMBO_WIDTH` 90 is the smallest picklist; `MIN_PATH_WIDTH` 120 is the smallest path box (it fills the rest of its row); `SMALL_BOX_WIDTH` 60 is a short number box such as LoRA strength, brush size, batch count; `SLIDER_WIDTH` 120 is every drag slider next to its value box; `ICON_WIDTH` 26 is a small square button like "+" or the tab menu button; `PILL_WIDTH` 32 is the ">" of a path row, which needs a wider box than an icon button; `DROP_WIDTH` 22 is the drop-down strip at the right edge of every combo, so a box is never sized narrower than its text plus its arrow; `GRIP_HEIGHT` 14 is the strip a resize grip is drawn on.
+Animation lengths are named too: `HOVER_MS` 120 is the eased hover on buttons and tab bars, and `TOAST_FADE_MS` 120 is the one-shot opacity fade of a toast. Both are short enough to read as a state change rather than motion, and neither drives a layout pass.
+
+**module**
+Form columns and boxes: `LABEL_WIDTH` 154 is the label column, sized so the longest label fits it; `LABEL2_WIDTH` 78 is the label in front of a paired row's second box; `FIELD_WIDTH` 80 is the width of the box columns in a paired row; `MIN_FIELD_WIDTH` 48 is the smallest a value box gets before it grows with its text; `MIN_COMBO_WIDTH` 90 is the smallest picklist; `MIN_PATH_WIDTH` 120 is the smallest path box (it fills the rest of its row); `SMALL_BOX_WIDTH` 60 is a short number box such as LoRA strength, brush size, batch count; `SLIDER_WIDTH` 120 is every drag slider next to its value box; `ICON_WIDTH` 26 is a small square button like "+" or the tab menu button; `PILL_WIDTH` 40 is the ">" of a path row, which needs a wider box than an icon button once the row spacing grew; `DROP_WIDTH` 22 is the drop-down strip at the right edge of every combo, so a box is never sized narrower than its text plus its arrow; `GRIP_HEIGHT` 14 is the strip a resize grip is drawn on.
 
 **module**
 Panels, previews and cards: `COMMAND_HEIGHT` 110 is the command preview box; `NOTEBOOK_MIN_WIDTH` 470 is the tab bar width that shows all six tabs at once; `FORM_MIN_WIDTH` 432 is the form column's minimum, widest row plus scroll bar; `OUTPUT_PREVIEW_MAX` 520 caps the Output tab's preview; `CANVAS_MAX` 480 is the inpaint canvas frame; `REF_THUMB` 48 is a reference row's preview cell; `GALLERY_THUMB` 220 by `THUMB_HEIGHT` 200 is a gallery card's thumbnail, inside `CARD_WIDTH` 240 by `CARD_HEIGHT` 260 with `CARD_SPACING` 10 between cards; `ART_SCROLL_HEIGHT` 96 caps the Art Styles card at three rows of chips (28 px each with 6 px spacing), so the rest scrolls; `CHIP_WIDTH` 420 is a Prompt Helper chip button's width, `CHIP_PADDING` 34 the padding the chip adds around its text; `HELP_BUTTON_WIDTH` 30 is the History tab's help button.
@@ -684,19 +722,19 @@ Finds the text widget of a path row: the line edit itself, the combo itself, or 
 Gives a text box the word-delete keys the Tk app binds: Ctrl+Delete deletes the word in front of the cursor, Ctrl+BackSpace the word behind it. Qt's multi-line boxes already have Ctrl+A/C/V/X, so these two are the only missing keys. Each is a `QShortcut` (in `QtGui`) with context `Qt.WidgetWithChildrenShortcut`, so it fires only while that box has focus, and it moves the cursor by one word with `KeepAnchor` and removes the selection. The suite presses the keys on a box with a known sentence and checks that the right word disappears.
 
 **HoverEasing**
-The eased 0..1 hover value shared by every animated widget: one animation setup, one pointer cursor, one `_move`, and the `get_t` that `QPropertyAnimation` writes through the `t` property. `_init_hover` sets the value to 0, sets the pointing-hand cursor, and builds a 140ms `InOutQuad` animation on `t` — the same fade length the Tk app used. `_move(target)` restarts from the current value, so a hover that is interrupted mid-fade continues from where it is instead of jumping. Each widget's own `set_t` decides what the value paints: a button blends its colours, the tab bar re-polishes its hover rule.
+The eased 0..1 hover value shared by every animated widget: one animation setup, one pointer cursor, one `_move`, and the `get_t` that `QPropertyAnimation` writes through the `t` property. `_init_hover` sets the value to 0, sets the pointing-hand cursor, and builds a `HOVER_MS` 120 `InOutQuad` animation on `t` — down from the 140ms Tk used, so the ease reads as a quick state change. `_move(target)` restarts from the current value, so a hover that is interrupted mid-fade continues from where it is instead of jumping. Each widget's own `set_t` decides what the value paints: a button blends its colours, the tab bar tints the hovered tab with `current_accent()` — painting, never a stylesheet rewrite, so the hover cannot flicker and always follows the running theme.
 
 **HoverEasing.get_t**
 The read side of the animation property.
 
 **HoverButton**
-The app's pill button with an animated hover: six colours (resting and hovering background, border, text), `WA_Hover` so enter and leave fire, the shared easing mixin, and a `paintEvent` that draws the pill. `set_colors` recolours it, which is how the green Start and red Stop pills get their resting and hover shades.
+The app's pill button with an animated hover: six colours (resting and hovering background, border, text), the two accent defaults resolved from `current_accent()` at construction so a pill built after a theme switch still hovers in that theme, `WA_Hover` so enter and leave fire, the shared easing mixin, and a `paintEvent` that draws the pill. `set_colors` recolours it, which is how `MainWindow.apply_theme` moves every pill onto the running accent.
 
 **HoverButton.paintEvent**
 Draws the pill: the rect inset by 1px so the border is not clipped, antialiasing on, a rounded rect of `CORNER_RADIUS` with a `BORDER_WIDTH` pen, the text centred. When the button is enabled the three colours are the blended values at the current hover value; when disabled it paints the resting border and background with secondary text, so the disabled look comes from the paint and not from the style sheet, and the animation stays stopped.
 
 **AnimatedTabBar**
-A `QTabBar` whose tabs ease into the hover colours. `set_t` rebuilds the hover rule for `QTabBar::tab` with the blended background, border and text, so the style sheet is what the animation drives. `mouseMoveEvent` asks `tabAt` for the tab under the pointer: a tab index sets the value to 1, the gaps between tabs (index -1) set it to 0, so hovering a gap fades out. `leaveEvent` fades out.
+A `QTabBar` whose hovered tab eases into an accent tint. `set_t` stores the value and repaints; `paintEvent` overlays the hovered tab's rect with the running accent at 28% alpha scaled by the value — no stylesheet is touched per frame, which is what made the old hover rule flicker, and reading `current_accent()` at paint time is what keeps the tint on the theme. `mouseMoveEvent` asks `tabAt` for the tab under the pointer: a tab index sets the value to 1, the gaps between tabs (index -1) set it to 0, so hovering a gap fades out. `leaveEvent` fades out.
 
 **Combo**
 A combo box with a visible drop-down arrow and live type-to-filter popups, and a pointing-hand cursor. All the app's picklists are built like the Profiles box: editable, with the standard scrolling list as the popup, `FILL_POLICY`, a minimum width of the widest item plus the arrow, and a snap-back on `editingFinished` when the typed text is not one of the items. No popup machinery is added: the framework's list is the popup.
@@ -705,7 +743,7 @@ A combo box with a visible drop-down arrow and live type-to-filter popups, and a
 When a combo becomes editable, a `QCompleter` is installed on its line edit over the combo's own model, with `MatchContains`, case-insensitive, `PopupCompletion`. That is what makes typing a fragment filter the list, which is the behaviour every picklist in the app needs: the model is shared, so the popup reflects the list as it is now. The line edit exists only after `setEditable(True)`, so this override is the hook.
 
 **Combo.paintEvent**
-After the normal paint, draws the arrow as a triangle centred at `rect.right() - DROP_WIDTH / 2`, `ARROW_SIZE` half-width, accent when the mouse is over the combo, primary text otherwise. Qt's style sheet sizes the drop-down strip but the arrow inside it is platform-dependent, so the widget paints its own arrow and the strip is styled by the sheet.
+After the normal paint, draws the arrow as a triangle centred at `rect.right() - DROP_WIDTH / 2`, `ARROW_SIZE` half-width, the running accent (`current_accent()`) when the mouse is over the combo, primary text otherwise. Qt's style sheet sizes the drop-down strip but the arrow inside it is platform-dependent, so the widget paints its own arrow and the strip is styled by the sheet.
 
 **native_file**
 Qt's own file dialog: `QFileDialog.getOpenFileName` with the filter string. No GTK, no zenity, no `DISPLAY`-based helper, so the picker works on every platform Qt supports. The suite asserts the package calls `QFileDialog.getOpenFileName` and bans `zenity`, `gi.repository`, `tkinter`, `DISPLAY` and `WAYLAND` in the package and the entry.

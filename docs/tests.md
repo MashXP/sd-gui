@@ -151,17 +151,39 @@ The run's configured name is not on disk, so the newest output file is previewed
 ### window resize
 
 **module**
-The handle width is taken out of the requested sizes, so the left pane lands a few pixels under 500.
+The handle width is `SPLIT_HANDLE` 10 and is taken out of the requested sizes, so the left pane lands a few pixels under 500. The check reads the constant rather than a literal.
 
 ### hover animation
 
 **module**
-A tight processEvents loop advances a QPropertyAnimation only a few milliseconds of its own clock, so the easing is checked by setting the animation's time directly. In the running window the event loop drives it.
+A tight processEvents loop advances a QPropertyAnimation only a few milliseconds of its own clock, so the easing is checked by setting the animation's time directly. In the running window the event loop drives it. The blend endpoints come from `BG_INPUT` and `ACCENT` in the theme, not from colour literals, so a palette change does not break the checks, and the duration is read from `HOVER_MS` (120ms). The tab bar's hover is paint, not stylesheet: the checks assert `bar.styleSheet()` stays empty while the value eases, so a per-frame re-polish (the flicker) cannot come back.
 
-### GUI Scale
+### theme polish
 
 **module**
-The scale is a dropdown of factors. Picking one saves the factor in settings.json as ui_scale; sd-gui.py puts that factor in QT_SCALE_FACTOR before Qt is built, so Qt scales the whole app by itself. Qt reads the factor only at startup, so the size lands at the next launch and the app itself never touches the environment. The checks assert the seven labels match the factors, the steps run by quarters from 0.5x to 2x with 3x absent, a pick persists, saved_scale() reads it back, and a second window opens on the saved size.
+The redesign is checked at the source of truth: the palette holds violet `#a78bfa` and mint `#2dd4bf` with teal terminal text, cards are rounder than fields (`CARD_RADIUS` 12, `CORNER_RADIUS` 8), the style sheet carries focus rings, the selected tab's accent underline, selection colours for fields and popup rows, a tinted hover row and tinted scrollbar handles, and the hover animation uses the named 120ms duration. These are string and constant checks; no screenshot or visual assertion is involved.
+The universal `QWidget` rule keeps `background: transparent` so bare containers never repaint `#0a0e17` inside a card; the window background lives on `QWidget#rootShell` (the `MainWindow` object name), and `QDialog`, `QMessageBox`, `QMenu` and `QToolTip` carry their own `BG_MAIN` rules so popups stay dark. Checks assert the transparent rule, the root-shell rule plus the object name, and the three popup rules.
+The section boxes are checked for equal insets: the first row's top minus `TITLE_ROOM` equals the gap below the last row, so no extra band sits above the first row. The form pane is checked to sit on the page background (`QWidget#sidebar` carries `BG_MAIN`).
+
+### design system
+
+**module**
+The structural part of the overhaul is checked by object names rather than pixels: the form pane is `#sidebar`, the profile row is a `#profileCard`, and the Output tab has `#locationCard`, `#commandCard` and `#previewCard`. The status is a `#statusChip` with no inline colour left on it, so its look comes from the one sheet; the command box has a mono role in that sheet and the UI font stack is installed on the application. The action row is a hierarchy: Start is the primary accent pill with dark text, Stop is an outlined danger pill, Copy Command is secondary. The spacing constants are checked as the trio 12/8/8. A separate geometry check still asserts the command sits above the preview and the status chip above it, using mapped coordinates because the command now lives inside its card.
+
+### toast
+
+**module**
+A toast is one reused QLabel, so the checks read its text and visibility rather than counting widgets. The new fade is checked by the presence of a `QGraphicsOpacityEffect` and by the animation duration matching `TOAST_FADE_MS`; the opacity itself is not sampled headlessly, since the value is driven by the event loop.
+
+### GUI settings
+
+**module**
+The gear in the Profiles header jumps to a seventh tab, Settings, where the scale and theme combos live; the Output tab has no scale combo and the old menu is gone. Picking a scale saves it in settings.json as ui_scale; sd-gui.py puts that factor in QT_SCALE_FACTOR before Qt is built, so Qt scales the whole app by itself. Qt reads the factor only at startup, so the size lands at the next launch or after a Reload App, and the app itself never touches the environment. Picking a theme saves it as `theme` and restyles the running app immediately. The checks assert the gear opens the tab, the seven quarter steps from 0.5x to 2x with 3x absent, the saved size selected and persisted in a new window, the three theme names in order, a Teal pick reaching both the application sheet and the primary pill, a new window opening with the saved theme, and a switch back to Violet. Theme sync for code-painted hovers is checked too: after the Teal pick, `current_accent()` reads teal, the toast pill's style carries teal, and the tab bar grab — with the hover value set — contains a teal-tinted pixel.
+
+### Reload App
+
+**module**
+The button replaces the old model-only Reload in the Profiles header. Restarting the real process would kill the suite, so the checks patch `os.execv` with a recorder, call `reload_app` with `close` stubbed out, and assert the executable is the running Python and the argument is the repository's `sd-gui.py`. The running-process confirmation is the same question dialog the suite already stubs.
 
 ### portability
 

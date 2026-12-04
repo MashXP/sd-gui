@@ -5,8 +5,8 @@ import os
 from PySide6.QtCore import QSignalBlocker, Qt
 from PySide6.QtGui import QFontMetrics, QKeySequence, QShortcut, QPixmap
 from PySide6.QtWidgets import (
-    QCheckBox, QDialog, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QScrollArea,
-    QSlider, QVBoxLayout, QWidget,
+    QCheckBox, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit,
+    QScrollArea, QSlider, QVBoxLayout, QWidget,
 )
 
 import resolution
@@ -186,17 +186,30 @@ class GeneratorTab(QWidget):
 
     def build_left(self):
         left = QWidget()
+        left.setObjectName("sidebar")
         layout = QVBoxLayout(left)
         layout.setContentsMargins(INNER_MARGIN, INNER_MARGIN, INNER_MARGIN, INNER_MARGIN)
+        layout.setSpacing(ROW_SPACING)
         header = QHBoxLayout()
-        header.addWidget(QLabel("Profiles"))
+        title = QLabel("Profiles")
+        title.setObjectName("panelTitle")
+        header.addWidget(title)
         header.addStretch(1)
-        reload_btn = HoverButton("Reload")
-        reload_btn.clicked.connect(self.app.reload_workspace)
-        header.addWidget(reload_btn)
+        self.gear_button = HoverButton("⚙")
+        self.gear_button.setFixedWidth(ICON_WIDTH)
+        self.gear_button.setToolTip("GUI settings - size and theme")
+        self.gear_button.clicked.connect(self.app.open_settings)
+        header.addWidget(self.gear_button)
+        self.reload_app_button = HoverButton("Reload App")
+        self.reload_app_button.clicked.connect(self.app.reload_app)
+        header.addWidget(self.reload_app_button)
         layout.addLayout(header)
 
-        profile_row = QHBoxLayout()
+        profile_card = QFrame()
+        profile_card.setObjectName("profileCard")
+        profile_row = QHBoxLayout(profile_card)
+        profile_row.setContentsMargins(INNER_MARGIN, INNER_MARGIN, INNER_MARGIN, INNER_MARGIN)
+        profile_row.setSpacing(ROW_SPACING)
         self.profile_combo.setEditable(True)
         self.profile_combo.currentTextChanged.connect(self.on_profile_text)
         profile_row.addWidget(self.profile_combo, 1)
@@ -207,7 +220,7 @@ class GeneratorTab(QWidget):
             button = HoverButton(text)
             button.clicked.connect(slot)
             profile_row.addWidget(button)
-        layout.addLayout(profile_row)
+        layout.addWidget(profile_card)
 
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
@@ -557,6 +570,10 @@ class GeneratorTab(QWidget):
         return holder
 
     # ---------- state <-> widgets ----------
+
+    def open_settings(self):
+        """Jumps to the Settings tab, where the scale and theme controls live."""
+        self.app.open_settings()
 
     def set_profiles(self, names):
         """Refills the profile list without triggering a profile load."""

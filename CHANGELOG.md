@@ -5,10 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [1.2.0] - 2026-12-04
 
 ### Added
-- GUI Scale: a combo in the Output tab's run controls stepping 0.5x, 0.75x, 1x, 1.25x, 1.5x, 1.75x, 2x, saved as `ui_scale` in `settings.json`, with the size applied at the next launch.
+- GUI Scale: a combo in the Settings tab stepping 0.5x, 0.75x, 1x, 1.25x, 1.5x, 1.75x, 2x, saved as `ui_scale` in `settings.json`, with the size applied at the next launch or after a Reload App.
+- Settings tab: the gear in the Profiles header jumps to a seventh tab holding the GUI Scale and theme combos; the old gear menu is removed.
+- Live themes: Violet, Teal and Amber accents, selected in the Settings tab and applied immediately by rebuilding the application sheet and repainting the code-drawn pills; the choice persists in `settings.json`.
+- Reload App: a pill beside the gear that restarts `sd-gui.py` with the running Python, so a saved scale and every on-disk scan are fresh.
+- A UI design overhaul: the form pane is its own `#sidebar` with a `#profileCard`, and the Output tab is rebuilt as `#locationCard`, `#commandCard`, a status `#statusChip`, a framed `#previewCard`, and a primary/danger/secondary action row. Panel titles are 14pt, the command box uses a mono stack, spacing moved to 12/8/8, radii to 12/8/16, and the status and command labels lost their inline colours in favour of roles in the one application sheet. Still no gradients or per-frame painting.
 - `docs/qtui.md` and `docs/tests.md` hold the app and test-suite prose; every code block that needs prose carries a one-line crumb naming its section.
 - Draggable prompt boxes with persisted heights, double-click reset, and multi-LoRA rows with per-row strengths.
 - Reference conditioning row lists for `-r`, `--ref-video`, `--ref-audio` and `--ref-video-audio`, with thumbnails and click-to-preview.
@@ -28,6 +32,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Every hardcoded layout number (margins, spacings, widths, heights, font sizes, spacers, canvas zoom steps) is a named constant in `src/qtui/theme.py`, imported by `widgets.py`, the tabs, and `main_window.py` instead of written inline.
 - The GUI Scale size is applied through `QT_SCALE_FACTOR`, written by `sd-gui.py` from `saved_scale()` before Qt is built, so a size pick saves and takes effect at the next launch; `src/qtui` never reads the environment.
 - Multi-line docstrings and comment runs moved out of the code into `docs/qtui.md` and `docs/tests.md`, leaving one-line docstrings and a crumb naming the doc section each block belongs to.
+- GUI Scale moved out of the Output tab into the Settings tab; the Output tab keeps only the run controls, status and preview.
+- Hover easing shortened from 140ms to 120ms, with both animation lengths named constants in `theme.py`.
 
 ### Removed
 - `src/runner.py` — the Tk app's `subprocess` runner; the Qt package uses `QProcess` in `src/qtui/runner.py`.
@@ -35,6 +41,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Tk-era layout constants nothing referenced (focus colour, the grid column tuples, reference and compare box widths, the extra font sizes, canvas scene and zoom numbers, spacers), and the unused theme imports in the tab modules.
 - The model-family size presets in `src/resolution.py` (`RESOLUTION_PRESETS`, `PRESET_LABELS`, `_PRESET_MAP`, `resolution_from_preset`) and `is_valid_resolution` — the size picklists type the sizes directly, and nothing validated a size.
 - `VIDEO_FILTER` and `FRAME_FILTER` — the reference video row browses a frame directory, so no file filter string was in use.
+- The model-only `Reload` button in the Profiles header, replaced by `Reload App`; the workspace rescan remains as a method for the suite's dropdown checks.
 
 ## [1.1.0] - 2026-07-30
 

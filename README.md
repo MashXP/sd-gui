@@ -27,7 +27,9 @@ A standalone Qt (PySide6) desktop interface to manage, configure, and execute `s
 - **Gallery**: Thumbnail grid of all generated outputs with file opening support
 - **Profile system**: Save and load `.env` configuration presets
 - **Live command preview**: See the full CLI command before running
-- **GUI Scale**: a combo in the Output tab stepping 0.5x to 2x by quarters, saved in `settings.json` and applied at the next launch
+- **Settings tab**: the gear in the Profiles header opens a tab with GUI Scale (0.5x to 2x by quarters) and a live theme picker (Violet / Teal / Amber); scale takes effect at the next launch, theme immediately
+- **Reload App**: restarts the whole app from disk, replacing the old model-only Reload button
+- **Modern card-based UI**: a form pane and profile card, a structured Output panel with command card, status chip and framed preview, a primary/danger/secondary action hierarchy, 14pt panel titles, a mono command box, and roomier spacing — all styled in one application stylesheet with no gradients or per-frame effects
 - **Clipboard**: Qt's clipboard on every platform, with no display-server branch
 - **Desktop integration**: `.desktop` file for Linux launcher support
 

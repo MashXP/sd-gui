@@ -64,7 +64,7 @@ window = MainWindow()
 # ---------- shell ----------
 
 check("window title", window.windowTitle() == "SD-CLI Desktop Manager", window.windowTitle())
-check("six notebook tabs", window.notebook.count() == 6,
+check("seven notebook tabs, Settings last", window.notebook.count() == 7,
       str([window.notebook.tabText(i) for i in range(window.notebook.count())]))
 check("sections built", len(window.generator_tab.sections) >= 12,
       str(sorted(window.generator_tab.sections)))
@@ -1130,9 +1130,15 @@ check("clipboard copy", app.clipboard().text() == shlex.join(build_command(windo
 
 # ---------- toast ----------
 
+# Full prose: docs/tests.md#toast
 window.show_toast("hello toast")
 check("toast text", window.toast.text() == "hello toast", window.toast.text())
 check("toast shown", not window.toast.isHidden())
+from PySide6.QtWidgets import QGraphicsOpacityEffect
+from qtui.theme import TOAST_FADE_MS
+check("the toast fades in", isinstance(window.toast.graphicsEffect(), QGraphicsOpacityEffect)
+      and window.toast_fade.duration() == TOAST_FADE_MS,
+      str(window.toast_fade.duration()))
 
 # ---------- output preview fallback ----------
 
@@ -1243,14 +1249,12 @@ window.refresh_command()
 check("Output tab command follows a field change",
       "--steps 30" in window.output_panel.command.toPlainText(),
       window.output_panel.command.toPlainText()[:60])
-panel_layout = window.output_panel.layout()
-widgets = [panel_layout.itemAt(i).widget() for i in range(panel_layout.count())
-           if panel_layout.itemAt(i).widget()]
-check("command sits under the location line, preview after it",
-      widgets.index(window.output_panel.command) < widgets.index(window.output_panel.preview),
-      str([w.objectName() or w.__class__.__name__ for w in widgets]))
-check("status line sits above the preview",
-      widgets.index(window.status_label) < widgets.index(window.output_panel.preview))
+cmd_y = window.output_panel.command.mapTo(window.output_panel, QPoint(0, 0)).y()
+prev_y = window.output_panel.preview.mapTo(window.output_panel, QPoint(0, 0)).y()
+status_y = window.status_label.mapTo(window.output_panel, QPoint(0, 0)).y()
+check("command sits under the location line, preview after it", cmd_y < prev_y,
+      f"{cmd_y} {prev_y}")
+check("status line sits above the preview", status_y < prev_y, f"{status_y} {prev_y}")
 check("run controls live on the Output tab",
       all(button.parent() is window.output_panel
           for button in (window.output_panel.btn_start, window.output_panel.btn_stop,
@@ -1266,7 +1270,9 @@ window.show()
 app.processEvents()
 left, right = outer.sizes()
 check("the two panes split 50/50", abs(left - right) <= 16, str(outer.sizes()))
-check("the handle is wide enough to grab", outer.handleWidth() == 8, str(outer.handleWidth()))
+from qtui.theme import SPLIT_HANDLE
+check("the handle is wide enough to grab", outer.handleWidth() == SPLIT_HANDLE,
+      str(outer.handleWidth()))
 check("neither pane can be collapsed",
       not outer.isCollapsible(0) and not outer.isCollapsible(1))
 outer.setSizes([500, 760])
@@ -1289,7 +1295,7 @@ app.processEvents()
 
 from PySide6.QtCore import QAbstractAnimation
 from PySide6.QtWidgets import QMenu
-from qtui.theme import ACCENT, BORDER, TEXT_PRIMARY
+from qtui.theme import ACCENT, BG_INPUT, HOVER_MS, TEXT_PRIMARY
 from qtui.widgets import AnimatedTabBar, HoverButton, mix
 
 # Full prose: docs/tests.md#hover-animation
@@ -1307,22 +1313,100 @@ check("leaving eases back", start.t < 0.01, f"t={start.t:.2f}")
 check("chips animate too",
       isinstance(window.prompt_helper_tab.art_grid.buttons[first_style], HoverButton))
 check("paint buttons animate too", isinstance(window.inpaint_tab.color_button, HoverButton))
-check("blend at rest", mix("#1f2937", "#38bdf8", 0.0).name() == "#1f2937")
-check("blend at hover", mix("#1f2937", "#38bdf8", 1.0).name() == "#38bdf8")
+check("blend at rest", mix(BG_INPUT, ACCENT, 0.0).name() == BG_INPUT)
+check("blend at hover", mix(BG_INPUT, ACCENT, 1.0).name() == ACCENT)
 check("blend midway", mix("#000000", "#ffffff", 0.5).name() == "#7f7f7f")
 
 bar = window.notebook.tabBar()
 check("tab bar animates too", isinstance(bar, AnimatedTabBar))
+check("tab bar opts into hover tracking",
+      bar.testAttribute(Qt.WA_Hover) and bar.hasMouseTracking(),
+      f"WA_Hover={bar.testAttribute(Qt.WA_Hover)} tracking={bar.hasMouseTracking()}")
 bar._move(1.0)
 bar._anim.setCurrentTime(140)
 check("tab hover eases fully", bar.t == 1.0, f"t={bar.t:.2f}")
-check("tab hover shows the accent", ACCENT in bar.styleSheet(), bar.styleSheet()[:70])
+check("tab hover paints, it never rewrites the stylesheet", bar.styleSheet() == "",
+      bar.styleSheet()[:70])
 bar._move(0.0)
 bar._anim.setCurrentTime(140)
 check("tab leaving eases back", bar.t == 0.0, f"t={bar.t:.2f}")
-check("tab at rest keeps the resting border", BORDER in bar.styleSheet())
-check("tab hover changes colours only", "border-bottom: none" in bar.styleSheet(),
-      bar.styleSheet()[:80])
+
+# ---------- theme polish ----------
+
+# Full prose: docs/tests.md#theme-polish
+from qtui.theme import BG_INPUT, BG_MAIN, RED, CARD_RADIUS, CORNER_RADIUS, SCROLLBAR_HANDLE, STYLE, TEAL, TERMINAL_FG, TITLE_ROOM
+check("the palette pairs a violet accent with teal terminal text",
+      ACCENT == "#a78bfa" and TEAL == "#2dd4bf" and TERMINAL_FG == TEAL,
+      f"{ACCENT} {TEAL} {TERMINAL_FG}")
+check("cards are rounder than fields", CARD_RADIUS == 12 and CORNER_RADIUS == 8,
+      f"{CARD_RADIUS} {CORNER_RADIUS}")
+check("focus rings are in the sheet",
+      "QLineEdit:focus" in STYLE and "QPushButton:focus" in STYLE, "")
+check("the selected tab has an accent underline", "border-bottom: 2px solid" in STYLE, "")
+check("selected popup rows use the accent text", "selection-color" in STYLE, "")
+check("hover rows and scrollbar handles are tinted",
+      "QTableView::item:hover" in STYLE and SCROLLBAR_HANDLE in STYLE, "")
+check("hover easing is short", HOVER_MS == 120 and start._anim.duration() == HOVER_MS,
+      str(start._anim.duration()))
+check("bare widgets stay transparent so card colour shows through",
+      "QWidget {\n    background: transparent;" in STYLE, "")
+check("the root shell owns the window background",
+      f"QWidget#rootShell {{ background: {BG_MAIN}; }}" in STYLE
+      and window.objectName() == "rootShell", window.objectName())
+check("dialogs, menus and tooltips keep their dark background",
+      all(rule in STYLE for rule in (
+          f"QDialog, QMessageBox {{ background: {BG_MAIN}; }}",
+          f"QMenu {{ background: {BG_MAIN}; }}",
+          f"QToolTip {{ background: {BG_MAIN}; }}")), "")
+from qtui.widgets import Section
+sec = next(x for x in window.findChildren(Section) if x.isVisible())
+was_checked = sec.isChecked()
+sec.setChecked(True)
+app.processEvents()
+lay = sec.body.layout()
+rows = [lay.itemAt(i).widget() for i in range(lay.count())]
+rows = [w for w in rows if w is not None and w.isVisible()]
+fy = rows[0].mapTo(sec, QPoint(0, 0)).y()
+fb = rows[-1].mapTo(sec, QPoint(0, 0)).y() + rows[-1].height()
+check("section boxes inset their content equally top and bottom",
+      fy - TITLE_ROOM == sec.height() - fb, f"{fy - TITLE_ROOM} {sec.height() - fb}")
+sec.setChecked(was_checked)
+check("the form pane sits on the page background",
+      f"QWidget#sidebar {{ background: {BG_MAIN}; }}" in STYLE, "")
+
+# ---------- design system ----------
+
+# Full prose: docs/tests.md#design-system
+from PySide6.QtWidgets import QFrame
+from qtui.theme import BG_CARD, FONT_FAMILY, INNER_MARGIN, MONO_FAMILY, PANEL_MARGIN, ROW_SPACING
+check("panels use the roomier spacing",
+      (PANEL_MARGIN, INNER_MARGIN, ROW_SPACING) == (12, 8, 8),
+      f"{PANEL_MARGIN} {INNER_MARGIN} {ROW_SPACING}")
+check("the form sits in a named sidebar",
+      window.generator_tab.findChild(QWidget, "sidebar") is not None, "")
+check("the profile row is a card",
+      window.generator_tab.findChild(QFrame, "profileCard") is not None, "")
+for card_name in ("locationCard", "commandCard", "previewCard"):
+    check(f"the Output tab has a {card_name}",
+          window.output_panel.findChild(QWidget, card_name) is not None, card_name)
+check("the status is a chip from the sheet, not an inline colour",
+      window.status_label.objectName() == "statusChip" and not window.status_label.styleSheet(),
+      window.status_label.styleSheet())
+check("the command box has a mono role in the sheet",
+      "QPlainTextEdit#commandBox" in STYLE and MONO_FAMILY in STYLE, "")
+check("the type stack is installed on the application",
+      FONT_FAMILY in STYLE and "font-family" in STYLE, "")
+check("Start is the primary accent pill",
+      start.objectName() == "primary" and start._bg.name() == ACCENT
+      and start._fg.name() == BG_MAIN, f"{start._bg.name()} {start._fg.name()}")
+check("Stop is an outlined danger pill",
+      window.output_panel.btn_stop.objectName() == "danger"
+      and window.output_panel.btn_stop._border.name() == RED
+      and window.output_panel.btn_stop._bg.name() == BG_CARD,
+      f"{window.output_panel.btn_stop._border.name()} {window.output_panel.btn_stop._bg.name()}")
+check("Copy Command is secondary",
+      window.output_panel.copy_button.objectName() == "secondary",
+      window.output_panel.copy_button.objectName())
 
 from PySide6.QtGui import QColor
 from qtui.theme import DROP_WIDTH
@@ -1343,41 +1427,122 @@ names = [action.text() for action in menu.actions()]
 wanted = [window.notebook.tabText(i) for i in range(window.notebook.count())]
 check("dropdown lists every tab", names == wanted, str(names))
 menu.actions()[-1].trigger()
-check("dropdown reaches a clipped tab", window.notebook.currentIndex() == 5,
+check("dropdown reaches a clipped tab", window.notebook.currentIndex() == window.notebook.count() - 1,
       str(window.notebook.currentIndex()))
 
-# ---------- GUI Scale ----------
+# ---------- GUI settings ----------
 
-# Full prose: docs/tests.md#gui-scale
-from qtui.theme import SCALE_CHOICES, saved_scale, scale_label
+# Full prose: docs/tests.md#gui-settings
+from PySide6.QtWidgets import QPushButton
+from qtui.theme import SCALE_CHOICES, THEMES, current_accent, lighten, saved_scale, saved_theme, scale_label
 
-combo = window.output_panel.scale_combo
-labels = [combo.itemText(i) for i in range(combo.count())]
-factors = [combo.itemData(i) for i in range(combo.count())]
-check("the scale dropdown lists the factors",
+gear = window.generator_tab.gear_button
+check("the gear replaces Reload in the Profiles header",
+      gear.text() == "⚙" and gear in window.generator_tab.findChildren(QPushButton), gear.text())
+check("the gear carries the settings tooltip",
+      "GUI settings" in gear.toolTip(), gear.toolTip())
+gear.click()
+check("the gear opens the Settings tab",
+      window.notebook.currentIndex() == window.notebook.indexOf(window.settings_tab),
+      str(window.notebook.currentIndex()))
+header_buttons = [b.text() for b in window.generator_tab.findChildren(QPushButton)]
+check("the model-only Reload button is gone", "Reload" not in header_buttons, str(header_buttons))
+check("the scale lives in the Settings tab, not the Output tab",
+      not hasattr(window.output_panel, "scale_combo")
+      and window.settings_tab.scale_combo is not None, "")
+
+scale = window.settings_tab.scale_combo
+labels = [scale.itemText(i) for i in range(scale.count())]
+factors = [scale.itemData(i) for i in range(scale.count())]
+check("the Settings tab lists the factors",
       labels == [label for factor, label in SCALE_CHOICES], str(labels))
-check("each label carries its factor",
+check("each entry carries its factor",
       factors == [factor for factor, label in SCALE_CHOICES], str(factors))
 check("the label is the factor", scale_label(2.0) == "2x" and scale_label(0.5) == "0.5x",
       f'{scale_label(2.0)} {scale_label(0.5)}')
 check("the sizes step by quarters and stop at 2x",
       factors == [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0], str(factors))
 check("3x is not offered", 3.0 not in factors, str(factors))
+check("the saved size is selected", scale.currentText() == scale_label(saved_scale()),
+      scale.currentText())
 
-combo.setCurrentIndex(combo.findData(2.0))
+scale.setCurrentIndex(scale.findData(2.0))
 check("picking a size saves the factor",
       json.load(open(os.path.join(TMP, "settings.json"))).get("ui_scale") == 2.0,
       str(json.load(open(os.path.join(TMP, "settings.json"))).get("ui_scale")))
 check("the saved factor reads back", saved_scale() == 2.0, str(saved_scale()))
 
 second = MainWindow()
-check("a new window shows the saved size",
-      second.output_panel.scale_combo.currentData() == 2.0,
-      str(second.output_panel.scale_combo.currentData()))
-check("the saved size is the one picked before",
-      second.output_panel.scale_combo.currentText() == "2x",
-      second.output_panel.scale_combo.currentText())
+check("a new window selects the saved size",
+      second.settings_tab.scale_combo.currentData() == 2.0
+      and second.settings_tab.scale_combo.currentText() == "2x",
+      second.settings_tab.scale_combo.currentText())
 second.close()
+
+theme_combo = window.settings_tab.theme_combo
+check("the Settings tab offers Violet, Teal and Amber",
+      [theme_combo.itemText(i) for i in range(theme_combo.count())] == list(THEMES),
+      str([theme_combo.itemText(i) for i in range(theme_combo.count())]))
+check("the saved theme is selected", theme_combo.currentText() == saved_theme(),
+      theme_combo.currentText())
+theme_combo.setCurrentText("Teal")
+check("picking a theme saves it",
+      json.load(open(os.path.join(TMP, "settings.json"))).get("theme") == "Teal",
+      str(json.load(open(os.path.join(TMP, "settings.json"))).get("theme")))
+check("picking a theme restyles the app",
+      THEMES["Teal"][0] in app.styleSheet() and THEMES["Violet"][0] not in app.styleSheet(), "")
+check("picking a theme recolours the primary pill",
+      window.output_panel.btn_start._bg.name() == THEMES["Teal"][0],
+      window.output_panel.btn_start._bg.name())
+check("the running accent follows the theme", current_accent() == THEMES["Teal"][0],
+      current_accent())
+check("the primary pill lightens on hover",
+      window.output_panel.btn_start._hover_bg.name() == lighten(THEMES["Teal"][0], 0.2)
+      and window.output_panel.btn_start._hover_bg.name() != window.output_panel.btn_start._bg.name(),
+      window.output_panel.btn_start._hover_bg.name())
+check("the toast follows the theme", THEMES["Teal"][0] in window.toast.styleSheet(),
+      window.toast.styleSheet()[:60])
+teal_bar = window.notebook.tabBar()
+teal_bar._hover_index = 0
+teal_bar._t = 1.0
+teal_pixels = teal_bar.grab().toImage()
+check("the tab bar tints with the running accent",
+      any(teal_pixels.pixelColor(x, y).green() > 40
+          and teal_pixels.pixelColor(x, y).blue() > 40
+          and teal_pixels.pixelColor(x, y).red() < 40
+          for x in range(teal_pixels.width()) for y in range(teal_pixels.height())),
+      "no teal-tinted pixel")
+teal_bar._t = 0.0
+teal_bar._hover_index = -1
+
+third = MainWindow()
+check("a new window opens with the saved theme",
+      third.settings_tab.theme_combo.currentText() == "Teal",
+      third.settings_tab.theme_combo.currentText())
+third.close()
+theme_combo.setCurrentText("Violet")
+check("the theme can be switched back", saved_theme() == "Violet"
+      and THEMES["Violet"][0] in app.styleSheet(), saved_theme())
+
+# ---------- Reload App ----------
+
+# Full prose: docs/tests.md#reload-app
+import qtui.main_window as mw
+reload_button = window.generator_tab.reload_app_button
+check("Reload App is the only reload button in the header",
+      reload_button.text() == "Reload App" and "Reload App" in header_buttons,
+      str(header_buttons))
+calls = []
+real_execv, real_close = mw.os.execv, window.close
+mw.os.execv = lambda executable, args: calls.append((executable, args))
+window.close = lambda: None
+try:
+    window.reload_app()
+finally:
+    mw.os.execv, window.close = real_execv, real_close
+check("Reload App restarts this entry with this Python",
+      calls == [(sys.executable, [sys.executable, os.path.join(
+          os.path.dirname(SRC), "sd-gui.py")])], str(calls))
 
 # ---------- portability ----------
 

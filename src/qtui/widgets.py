@@ -1,6 +1,6 @@
 """Reusable Qt form widgets: collapsible sections, state-bound fields, the animated pill button, and the native file dialog used by every path field."""
 
-from PySide6.QtCore import QEvent, QPoint, QPointF, Property, QPropertyAnimation, QEasingCurve, QSignalBlocker, Qt
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, Property, QPropertyAnimation, QEasingCurve, QSignalBlocker, Qt
 from PySide6.QtGui import QKeySequence, QColor, QFontMetrics, QPolygonF, QShortcut, QPainter, QPen, QTextCursor
 from PySide6.QtWidgets import (
     QCheckBox, QComboBox, QCompleter, QFileDialog, QGroupBox, QHBoxLayout, QLabel,
@@ -9,10 +9,11 @@ from PySide6.QtWidgets import (
 )
 
 from .theme import (
-    ACCENT, ARROW_SIZE, BG_CARD, BG_INPUT, BORDER, BORDER_WIDTH, CORNER_RADIUS,
-    DROP_WIDTH, FIELD_WIDTH, GRIP_HEIGHT, HATCH_STEPS, INNER_MARGIN, MIN_COMBO_WIDTH,
+    ARROW_SIZE, BG_HOVER, BG_INPUT, BORDER, BORDER_WIDTH,
+    CORNER_RADIUS, DROP_WIDTH, FIELD_WIDTH, GRIP_BAR_HEIGHT, GRIP_BAR_WIDTH,
+    GRIP_HEIGHT, HATCH_STEPS, HOVER_MS, INNER_MARGIN, LABEL_WIDTH, MIN_COMBO_WIDTH,
     MIN_FIELD_WIDTH, MIN_PATH_WIDTH, PILL_WIDTH, ROW_SPACING, TIGHT_SPACING,
-    TEXT_PRIMARY, TEXT_SECONDARY,
+    TEXT_PRIMARY, TEXT_SECONDARY, current_accent,
 )
 
 # Full prose: docs/qtui.md#widgets
@@ -93,13 +94,13 @@ def add_word_deletion(edit):
     backward.setContext(Qt.WidgetWithChildrenShortcut)
 
 class HoverEasing:
-    """The eased 0..1 hover value shared by every animated widget in the app: one animation setup, one pointer cursor, one `_move`, and the `get_t` the animation writes through the `t` property. Each widget's own `set_t` decides what the value paints: a button blends its colours, the tab bar re-polishes its hover rule."""
+    """The eased 0..1 hover value shared by every animated widget: one animation setup, one pointer cursor, one `_move`, and the `get_t` the animation writes through the `t` property. Each widget's `set_t` paints with the value: buttons blend stored colours, the tab bar tints the hovered tab with the running accent."""
 
     def _init_hover(self):
         self._t = 0.0
         self.setCursor(Qt.PointingHandCursor)
         self._anim = QPropertyAnimation(self, b"t", self)
-        self._anim.setDuration(140)
+        self._anim.setDuration(HOVER_MS)
         self._anim.setEasingCurve(QEasingCurve.InOutQuad)
 
     def get_t(self):
@@ -115,9 +116,11 @@ class HoverEasing:
 class HoverButton(QPushButton, HoverEasing):
     """The app's pill button, with an animated hover."""
 
-    def __init__(self, text, bg="#1f2937", hover_bg="#2b3644", border="#374151",
-                 hover_border="#38bdf8", fg="#f3f4f6", hover_fg="#38bdf8", parent=None):
+    def __init__(self, text, bg=BG_INPUT, hover_bg=BG_HOVER, border=BORDER,
+                 hover_border=None, fg=TEXT_PRIMARY, hover_fg=None, parent=None):
         super().__init__(text, parent)
+        hover_border = hover_border or current_accent()
+        hover_fg = hover_fg or current_accent()
         self._bg = QColor(bg)
         self._hover_bg = QColor(hover_bg)
         self._border = QColor(border)
@@ -171,25 +174,38 @@ class AnimatedTabBar(QTabBar, HoverEasing):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self._hover_index = -1
+        self.setAttribute(Qt.WA_Hover, True)
+        self.setMouseTracking(True)
         self._init_hover()
 
     def set_t(self, value):
         self._t = float(value)
-        bg = mix(BG_INPUT, BG_CARD, self._t).name()
-        border = mix(BORDER, ACCENT, self._t).name()
-        text = mix(TEXT_SECONDARY, ACCENT, self._t).name()
-        self.setStyleSheet(
-            f"QTabBar::tab:hover {{ background: {bg};"
-            f" border: 1px solid {border}; border-bottom: none; color: {text}; }}"
-        )
+        self.update()
 
     t = Property(float, fget=HoverEasing.get_t, fset=set_t)
 
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        if self._t <= 0 or self._hover_index < 0:
+            return
+        rect = self.tabRect(self._hover_index).adjusted(2, 2, -2, -1)
+        tint = QColor(current_accent())
+        tint.setAlphaF(0.28 * self._t)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(tint)
+        painter.drawRoundedRect(rect, CORNER_RADIUS, CORNER_RADIUS)
+        painter.end()
+
     def mouseMoveEvent(self, event):
-        self._move(1.0 if self.tabAt(QPoint(event.position().toPoint())) >= 0 else 0.0)
+        self._hover_index = self.tabAt(QPoint(event.position().toPoint()))
+        self._move(1.0 if self._hover_index >= 0 else 0.0)
         super().mouseMoveEvent(event)
 
     def leaveEvent(self, event):
+        self._hover_index = -1
         self._move(0.0)
         super().leaveEvent(event)
 
@@ -217,7 +233,7 @@ class Combo(QComboBox):
         mid_x = rect.right() - DROP_WIDTH // 2
         mid_y = rect.center().y()
         painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor(ACCENT) if self.underMouse() else QColor(TEXT_PRIMARY))
+        painter.setBrush(QColor(current_accent()) if self.underMouse() else QColor(TEXT_PRIMARY))
         painter.drawPolygon(QPolygonF([
             QPointF(mid_x - ARROW_SIZE, mid_y - ARROW_SIZE),
             QPointF(mid_x + ARROW_SIZE, mid_y - ARROW_SIZE),
@@ -251,10 +267,18 @@ class GripStrip(QWidget):
 
     def paintEvent(self, event):
         painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        rect = self.rect()
+        bar = QRect(rect.center().x() - GRIP_BAR_WIDTH // 2,
+                    rect.center().y() - GRIP_BAR_HEIGHT // 2,
+                    GRIP_BAR_WIDTH, GRIP_BAR_HEIGHT)
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor(BORDER))
+        painter.drawRoundedRect(bar, GRIP_BAR_HEIGHT // 2, GRIP_BAR_HEIGHT // 2)
         painter.setPen(QPen(QColor(TEXT_SECONDARY)))
-        bottom = self.height() - TIGHT_SPACING
+        bottom = rect.height() - TIGHT_SPACING
         for i in HATCH_STEPS:
-            painter.drawLine(self.width() - i, bottom, self.width(), bottom - i)
+            painter.drawLine(rect.width() - i, bottom, rect.width(), bottom - i)
         painter.end()
 
     def mousePressEvent(self, event):
@@ -366,6 +390,7 @@ class Section(QGroupBox):
 
     def row(self, label, widget, extra=None):
         row = QWidget()
+        row.setObjectName("formRow")
         layout = QHBoxLayout(row)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(ROW_SPACING)
@@ -441,6 +466,7 @@ class Form:
     def path(self, attr, title, pattern=IMAGE_FILTER, directory=False, parent=None, values=None):
         """A path box plus > that opens the OS's native picker."""
         widget = QWidget()
+        widget.setObjectName("formRow")
         widget.setSizePolicy(FILL_POLICY)
         layout = QHBoxLayout(widget)
         layout.setContentsMargins(0, 0, 0, 0)

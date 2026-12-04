@@ -5,12 +5,13 @@ import os
 import re
 import random
 import shlex
+import sys
 
-from PySide6.QtCore import QPoint, Qt, QTimer
+from PySide6.QtCore import QEasingCurve, QPoint, QPropertyAnimation, Qt, QTimer
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import (
-    QApplication, QHBoxLayout, QLabel, QMenu, QMessageBox, QPlainTextEdit, QSplitter,
-    QTabWidget, QVBoxLayout, QWidget,
+    QApplication, QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QMenu, QMessageBox,
+    QPlainTextEdit, QSplitter, QTabWidget, QVBoxLayout, QWidget,
 )
 
 import cli_capabilities
@@ -27,13 +28,15 @@ from .tab_history import HistoryTab
 from .tab_inpaint import InpaintTab
 from .tab_prompt_helper import PromptHelperTab
 from .tab_generator import GeneratorTab
+from .tab_settings import SettingsTab
 from .theme import (
-    COMMAND_HEIGHT, ICON_WIDTH, NOTEBOOK_MIN_WIDTH, OUTPUT_PREVIEW_MAX, PANE_WIDTH,
-    PANEL_MARGIN, SPLIT_HANDLE, WINDOW_HEIGHT, WINDOW_WIDTH, ACCENT, COMMAND_STYLE,
-    GREEN, PREVIEW_STYLE, RED, SCALE_CHOICES, TERMINAL_STYLE, TEXT_PRIMARY,
-    TEXT_SECONDARY, TOAST_STYLE, saved_scale, scale_label,
+    BG_MAIN, BG_CARD, BG_INPUT, BG_HOVER, BORDER, TEXT_PRIMARY,
+    COMMAND_HEIGHT, ICON_WIDTH, INNER_MARGIN, NOTEBOOK_MIN_WIDTH, OUTPUT_PREVIEW_MAX,
+    PANE_WIDTH, PANEL_MARGIN, ROW_SPACING, SPLIT_HANDLE, TIGHT_SPACING,
+    WINDOW_HEIGHT, WINDOW_WIDTH, ACCENT, RED, TERMINAL_STYLE,
+    THEMES, TOAST_FADE_MS, lighten, toast_style, apply as apply_sheet, saved_theme,
 )
-from .widgets import AnimatedTabBar, Combo, HoverButton
+from .widgets import AnimatedTabBar, HoverButton
 
 SEED_PATTERNS = (r"seed[:\s]*(\d+)", r"using seed[:\s]*(\d+)", r"seed\s*=\s*(\d+)")
 MAX_LOG_LINES = 500
@@ -45,82 +48,83 @@ class OutputPanel(QWidget):
         super().__init__()
         self.app = app
         self.path = None
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(PANEL_MARGIN, PANEL_MARGIN, PANEL_MARGIN, PANEL_MARGIN)
+        layout.setSpacing(ROW_SPACING)
+
         header = QHBoxLayout()
         title = QLabel("Generated Output")
-        title.setStyleSheet(f"color: {TEXT_PRIMARY}; font-size: 12pt; font-weight: bold;")
+        title.setObjectName("panelTitle")
         header.addWidget(title)
         header.addStretch(1)
+        self.app.status_label.setObjectName("statusChip")
+        header.addWidget(self.app.status_label)
         open_button = HoverButton("Open File")
         open_button.clicked.connect(self.open_file)
         header.addWidget(open_button)
         folder_button = HoverButton("Open Folder")
         folder_button.clicked.connect(self.open_folder)
         header.addWidget(folder_button)
+        layout.addLayout(header)
 
-        loc = QHBoxLayout()
-        loc.addWidget(QLabel("Location:"))
+        location_card = QFrame()
+        location_card.setObjectName("locationCard")
+        loc = QHBoxLayout(location_card)
+        loc.setContentsMargins(INNER_MARGIN, INNER_MARGIN, INNER_MARGIN, INNER_MARGIN)
+        loc.setSpacing(ROW_SPACING)
+        caption = QLabel("Location:")
+        caption.setObjectName("caption")
+        loc.addWidget(caption)
         self.label_path = QLabel("No output file generated in this session yet.")
-        # Full prose: docs/qtui.md#main_window
-        self.label_path.setStyleSheet(f"color: {ACCENT};")
+        self.label_path.setObjectName("pathLink")
         self.label_path.setCursor(Qt.PointingHandCursor)
         self.label_path.mousePressEvent = lambda event: self.open_file()
         self.label_path.setTextInteractionFlags(Qt.NoTextInteraction)
         loc.addWidget(self.label_path, 1)
+        layout.addWidget(location_card)
 
-        self.preview = QLabel("No images generated in this session yet.\n\n"
-                              "Run a generation to view the output image here.")
-        self.preview.setAlignment(Qt.AlignCenter)
-        self.preview.setStyleSheet(PREVIEW_STYLE)
-        self.preview.mousePressEvent = lambda event: self.open_file()
+        command_card = QFrame()
+        command_card.setObjectName("commandCard")
+        command_layout = QVBoxLayout(command_card)
+        command_layout.setContentsMargins(INNER_MARGIN, INNER_MARGIN, INNER_MARGIN, INNER_MARGIN)
+        command_layout.setSpacing(TIGHT_SPACING)
         command_label = QLabel("Generated Command")
-        command_label.setStyleSheet(f"color: {TEXT_SECONDARY};")
+        command_label.setObjectName("caption")
+        command_layout.addWidget(command_label)
         self.command = QPlainTextEdit()
+        self.command.setObjectName("commandBox")
         self.command.setReadOnly(True)
-        self.command.setStyleSheet(COMMAND_STYLE)
         self.command.setFixedHeight(COMMAND_HEIGHT)
+        command_layout.addWidget(self.command)
+        layout.addWidget(command_card)
 
         actions = QHBoxLayout()
-        actions.setContentsMargins(0, 0, 0, 0)
-        # Green and red pills: hover eases toward a lighter shade and a white border.
+        actions.setSpacing(ROW_SPACING)
+        # Primary, danger and secondary: the run state reads from the button hierarchy.
         self.btn_start = HoverButton("Start Generation")
-        self.btn_start.set_colors(GREEN, "#34d399", GREEN, "#ffffff", "#ffffff", "#ffffff")
+        self.btn_start.setObjectName("primary")
+        self.btn_start.set_colors(ACCENT, "#c4b5fd", ACCENT, "#ffffff", BG_MAIN, BG_MAIN)
         self.btn_start.clicked.connect(self.app.start_generation)
         actions.addWidget(self.btn_start)
         self.btn_stop = HoverButton("Stop Process")
-        self.btn_stop.set_colors(RED, "#fb7185", RED, "#ffffff", "#ffffff", "#ffffff")
+        self.btn_stop.setObjectName("danger")
+        self.btn_stop.set_colors(BG_CARD, RED, RED, "#ffffff", RED, "#ffffff")
         self.btn_stop.setEnabled(False)
         self.btn_stop.clicked.connect(self.app.stop_generation)
         actions.addWidget(self.btn_stop)
+        actions.addStretch(1)
         self.copy_button = HoverButton("Copy Command")
+        self.copy_button.setObjectName("secondary")
         self.copy_button.clicked.connect(self.app.copy_command)
-        scale_row = QHBoxLayout()
-        scale_row.setContentsMargins(0, 0, 0, 0)
-        scale_row.addWidget(QLabel("GUI Scale:"))
-        self.scale_combo = Combo()
-        for factor, label in SCALE_CHOICES:
-            self.scale_combo.addItem(label, factor)
-        index = self.scale_combo.findText(scale_label(saved_scale()))
-        if index >= 0:
-            self.scale_combo.setCurrentIndex(index)
-        self.scale_combo.setToolTip("The size applies at the next launch")
-        self.scale_combo.currentIndexChanged.connect(self.save_scale)
-        scale_row.addWidget(self.scale_combo)
-        scale_row.addStretch(1)
-
-        layout = QVBoxLayout(self)
-        layout.addLayout(header)
-        layout.addLayout(loc)
-        layout.addWidget(command_label)
-        layout.addWidget(self.command)
+        actions.addWidget(self.copy_button)
         layout.addLayout(actions)
-        layout.addWidget(self.copy_button)
-        layout.addLayout(scale_row)
-        layout.addWidget(self.app.status_label)
-        layout.addWidget(self.preview, 1)
 
-    def save_scale(self):
-        """Saves the picked GUI Scale in settings.json."""
-        settings_store.write_setting("ui_scale", self.scale_combo.currentData())
+        self.preview = QLabel("No images generated in this session yet.\n\n"
+                              "Run a generation to view the output image here.")
+        self.preview.setObjectName("previewCard")
+        self.preview.setAlignment(Qt.AlignCenter)
+        self.preview.mousePressEvent = lambda event: self.open_file()
+        layout.addWidget(self.preview, 1)
 
     def newest_output(self):
         """The most recently modified file in the output folder, the same fallback the Tk preview uses when the configured output name is not on disk."""
@@ -206,6 +210,7 @@ class MainWindow(QWidget):
 
     def __init__(self):
         super().__init__()
+        self.setObjectName("rootShell")
         self.setWindowTitle("SD-CLI Desktop Manager")
         self.resize(WINDOW_WIDTH, WINDOW_HEIGHT)
 
@@ -225,7 +230,6 @@ class MainWindow(QWidget):
         self.start_time = None
 
         self.status_label = QLabel("Ready")
-        self.status_label.setStyleSheet(f"color: {TEXT_SECONDARY}; font-weight: bold;")
         self.output_panel = OutputPanel(self)
         self.terminal_panel = TerminalPanel(self)
         self.generator_tab = GeneratorTab(self)
@@ -233,6 +237,7 @@ class MainWindow(QWidget):
         self.history_tab = HistoryTab(self)
         self.prompt_helper_tab = PromptHelperTab(self)
         self.inpaint_tab = InpaintTab(self)
+        self.settings_tab = SettingsTab(self)
 
         self.build_ui()
         self.state.watch("init_img", self.sync_init_img)
@@ -244,14 +249,57 @@ class MainWindow(QWidget):
         self.refresh_command()
 
         self.toast = QLabel(self)
-        self.toast.setStyleSheet(TOAST_STYLE)
+        self.toast.setStyleSheet(toast_style())
         self.toast.hide()
+        self.toast_opacity = QGraphicsOpacityEffect(self.toast)
+        self.toast.setGraphicsEffect(self.toast_opacity)
+        self.toast_fade = QPropertyAnimation(self.toast_opacity, b"opacity", self)
+        self.toast_fade.setDuration(TOAST_FADE_MS)
+        self.toast_fade.setEasingCurve(QEasingCurve.OutQuad)
         self._toast_timer = QTimer(self)
         self._toast_timer.setSingleShot(True)
         self._toast_timer.timeout.connect(self.toast.hide)
 
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.tick)
+
+        self.apply_theme(saved_theme())
+
+    # ---------- GUI settings ----------
+    # Full prose: docs/qtui.md#gui-settings
+
+    def open_settings(self):
+        """Jumps to the Settings tab when the gear button is clicked."""
+        self.notebook.setCurrentIndex(self.notebook.indexOf(self.settings_tab))
+
+    def apply_theme(self, name):
+        """Applies a theme live: the sheet plus the pills whose colours are painted in code."""
+        apply_sheet(QApplication.instance(), name)
+        accent = THEMES.get(name, THEMES["Violet"])[0]
+        self.toast.setStyleSheet(toast_style(name))
+        for button in self.findChildren(HoverButton):
+            role = button.objectName()
+            if role == "danger":
+                button.set_colors(BG_CARD, RED, RED, "#ffffff", RED, "#ffffff")
+            elif role == "primary":
+                button.set_colors(accent, lighten(accent, 0.2), accent, "#ffffff", BG_MAIN, BG_MAIN)
+            else:
+                button.set_colors(BG_INPUT, BG_HOVER, BORDER, accent, TEXT_PRIMARY, accent)
+
+    def reload_app(self):
+        """Restarts the app from disk, so every scan and the saved GUI Scale are fresh."""
+        if self.runner.is_running:
+            answer = QMessageBox.question(
+                self, "Reload App",
+                "A model generation process is currently running. "
+                "Do you want to terminate it and reload?",
+                QMessageBox.Ok | QMessageBox.Cancel, QMessageBox.Cancel)
+            if answer != QMessageBox.Ok:
+                return
+            self.runner.kill()
+        self.close()
+        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        os.execv(sys.executable, [sys.executable, os.path.join(root, "sd-gui.py")])
 
     def build_ui(self):
         """Left: the parameter form. Right: the notebook, which holds the run controls."""
@@ -265,6 +313,7 @@ class MainWindow(QWidget):
         notebook.addTab(self.prompt_helper_tab, "Prompt Helper")
         notebook.addTab(self.history_tab, "Execution History")
         notebook.addTab(self.inpaint_tab, "Inpaint")
+        notebook.addTab(self.settings_tab, "Settings")
         self.build_tab_menu(notebook)
 
         splitter = QSplitter(Qt.Horizontal)
@@ -341,7 +390,6 @@ class MainWindow(QWidget):
         self.output_panel.btn_start.setEnabled(False)
         self.output_panel.btn_stop.setEnabled(True)
         self.status_label.setText("0.0s")
-        self.status_label.setStyleSheet(f"color: {ACCENT}; font-weight: bold;")
         self._timer.start(100)
         self.runner.start(cmd, WORKSPACE_DIR)
 
@@ -360,7 +408,6 @@ class MainWindow(QWidget):
         self.output_panel.btn_stop.setEnabled(False)
         self._timer.stop()
         self.status_label.setText(f"Finished in {elapsed:.1f}s")
-        self.status_label.setStyleSheet(f"color: {GREEN}; font-weight: bold;")
 
         prompt = self.state.prompt.strip()
         neg_p = self.state.neg_prompt.strip()
@@ -516,8 +563,13 @@ class MainWindow(QWidget):
         width, height = self.toast.size().width(), self.toast.size().height()
         self.toast.move(max(0, (self.width() - width) // 2),
                         max(0, self.height() - height - 40))
+        self.toast_fade.stop()
+        self.toast_opacity.setOpacity(0.0)
         self.toast.show()
         self.toast.raise_()
+        self.toast_fade.setStartValue(0.0)
+        self.toast_fade.setEndValue(1.0)
+        self.toast_fade.start()
         self._toast_timer.start(duration)
 
     def closeEvent(self, event):
